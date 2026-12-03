@@ -1,0 +1,69 @@
+# Local development stack: PostgreSQL 18, Valkey 8 (ACL users) and SeaweedFS S3.
+#   cp .env.example .env && docker compose -f infra/docker/compose.dev.yml --env-file .env up -d
+name: suntek-dev
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?set PG_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: postgres
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+  valkey:
+    image: valkey/valkey:8.1
+    entrypoint: ['/bin/sh', '/entrypoint.sh']
+    environment:
+      VALKEY_UMBRELLA_PASSWORD: ${VALKEY_UMBRELLA_PASSWORD:?}
+      VALKEY_HEALTHCHECK_PASSWORD: ${VALKEY_HEALTHCHECK_PASSWORD:?}
+    volumes:
+      - ./valkey/entrypoint.sh:/entrypoint.sh:ro
+      - valkeydata:/data
+    ports:
+      - '127.0.0.1:6379:6379'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'valkey-cli --no-auth-warning --user healthcheck --pass "$$VALKEY_HEALTHCHECK_PASSWORD" ping | grep -q PONG',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    entrypoint: ['/bin/sh', '/entrypoint.sh']
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    volumes:
+      - ./s3/entrypoint.sh:/entrypoint.sh:ro
+      - s3data:/data
+    ports:
+      - '127.0.0.1:8333:8333'
+    healthcheck:
+      test: ['CMD-SHELL', 'nc -z 127.0.0.1 8333']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pgdata:
+  valkeydata:
+  s3data:
