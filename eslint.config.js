@@ -4,7 +4,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', 'pnpm-lock.yaml'],
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/node_modules/**',
+      'pnpm-lock.yaml',
+      // Token-bearing sources; CI scaffolds them into a real product and lints that instead.
+      'templates/**',
+    ],
   },
   js.configs.recommended,
   {

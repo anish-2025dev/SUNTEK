@@ -155,3 +155,25 @@ pushed as soon as access exists.
 
 Exit: all 7 gates green in both repositories; forged `X-Auth-*` and forged/expired/replayed assertions rejected;
 missing org GUC fails closed; isolation matrix 0 leaks for the bootstrap tables.
+
+### 7.3 Progress and deviations (2026-12-03)
+
+- **suntek-hrs built locally** (`main`, `dev`, `feature/5a-0-bootstrap`): full parity green (lint, format, typecheck,
+  depcruise, 10 unit, 31 integration against PG 18 + Valkey, build, 2 Playwright against the real images, DR drill,
+  semgrep, gitleaks, Trivy fs + images, pnpm audit). Push waits for the owner to create the repository.
+- Deviations from §7.2, each the safer choice: roles are `hrs_owner` / `hrs_app` / `hrs_worker` (roles are
+  cluster-global, so product-prefixed roles keep credentials per plane); no product `outbox_events` until a module
+  emits events; access-cache invalidation reads `stream:umbrella-events` (no pub/sub); `scripts/verify-vendor.mjs`
+  (plain Node) replaces the shell script because image builds have no shell tools.
+- **T3/T4 shipped as one proven unit.** `templates/product-starter/` is the HRS bootstrap with every product value
+  tokenized (`__PRODUCT_KEY__`, `__PRODUCT_NAME__`, `__short__`/`__SHORT__`/`__Short__`, host and service ports,
+  `__DATE__`). `scaffold.mjs` takes `--key --name --short --pg-port --valkey-port --api-port` (the database name is
+  derived from `--short`, replacing `--db`), refuses reserved names, port collisions and non-empty targets, writes
+  nothing if any token would survive, and formats the result with the product's Prettier config.
+- Proof: scaffolding with the HRS values reproduces the HRS repository byte for byte apart from documentation and
+  plan references; CI scaffolds a throwaway product, vendors the SDK, installs and runs its lint, format, typecheck,
+  depcruise, unit and build gates. A fresh product (`rtl`) also passed its 31 integration tests locally.
+- `vendor.mjs` now syncs the `@suntek/*` entries of the product's `pnpm.overrides` (it previously left that manual).
+- Found while building: blocking stream reads must own their Valkey connection (HRS worker readiness returned
+  503; the same pattern made the webhook-dispatcher's readiness wait up to the 2 s block, now fixed with a
+  regression test); depcruise needs a `couldNotResolve` rule (added here too).

@@ -1,0 +1,30 @@
+{
+  "name": "@__PRODUCT_KEY__/__short__-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@suntek/source src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "openapi": "tsx --conditions=@suntek/source scripts/openapi.ts"
+  },
+  "dependencies": {
+    "@__PRODUCT_KEY__/__short__-db": "workspace:*",
+    "@suntek/access-context": "0.1.0",
+    "@suntek/contracts": "0.1.0",
+    "@suntek/entitlement-guard": "0.1.0",
+    "@suntek/http-kit": "0.1.0",
+    "@suntek/key-signer": "0.1.0",
+    "@suntek/redis-kit": "0.1.0",
+    "@suntek/service-assertion": "0.1.0",
+    "@suntek/tenant-db": "0.1.0",
+    "@suntek/worker-kit": "0.1.0",
+    "fastify": "^5.12.8",
+    "fastify-type-provider-zod": "^7.0.0",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

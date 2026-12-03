@@ -15,6 +15,7 @@ export default defineConfig({
           include: [
             '{apps,packages,services,products}/*/src/**/*.test.{ts,tsx}',
             '{packages,services,products}/*/tests/unit/**/*.test.ts',
+            'scripts/**/*.test.mjs',
           ],
           environment: 'node',
         },

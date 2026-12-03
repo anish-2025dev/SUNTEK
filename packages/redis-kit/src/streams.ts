@@ -58,7 +58,8 @@ function toEntries(raw: unknown): StreamEntry[] {
  * At-least-once consumer group reader (XREADGROUP / XACK / XAUTOCLAIM). Handlers must be idempotent
  * (deduplicate by the `event_id` field, e.g. with `processOnce`). A handler that throws leaves the
  * entry pending so it is retried after `claimIdleMs`; a `PoisonEntryError` acknowledges it.
- * The Redis client must have a command timeout larger than `blockMs`.
+ * The Redis client must have a command timeout larger than `blockMs`, and must be dedicated to this
+ * consumer: any other command on it (a readiness ping) queues behind the blocking read.
  */
 export class StreamConsumer {
   private readonly batchSize: number;

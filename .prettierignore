@@ -4,3 +4,5 @@ coverage
 pnpm-lock.yaml
 *.pdf
 docs/openapi/
+# Token-bearing sources; CI formats and checks the scaffolded product instead.
+templates/

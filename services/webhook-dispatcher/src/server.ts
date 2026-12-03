@@ -34,6 +34,16 @@ const streamRedis = await connectRedis({
 streamRedis.on('error', (err: Error) => {
   log.warn({ code: (err as { code?: string }).code }, 'valkey error');
 });
+// Readiness gets its own connection: a command on `streamRedis` queues behind the blocking read and
+// would wait up to the block time while the stream is idle.
+const healthRedis = await connectRedis({
+  url: config.UMBRELLA_REDIS_URL,
+  name: 'webhook-dispatcher-health',
+  commandTimeoutMs: 1_000,
+});
+healthRedis.on('error', (err: Error) => {
+  log.warn({ code: (err as { code?: string }).code }, 'valkey health connection error');
+});
 const instance = `dispatcher-${randomUUID()}`;
 const consumer = new StreamConsumer({
   redis: streamRedis,
@@ -108,7 +118,7 @@ const health = await startHealthServer(config.HOST, config.PORT, {
         () => true,
         () => false,
       ),
-      streamRedis.ping().then(
+      healthRedis.ping().then(
         () => true,
         () => false,
       ),
@@ -131,6 +141,7 @@ async function shutdown(signal: string): Promise<void> {
   health.close();
   await db.destroy();
   streamRedis.disconnect();
+  healthRedis.disconnect();
   process.exit(0);
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
