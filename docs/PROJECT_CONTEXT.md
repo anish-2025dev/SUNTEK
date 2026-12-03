@@ -161,13 +161,16 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 
 **Decided by the architect under ambiguity** (safest reversible default; owner may override):
 
-| Date       | Decision                                                                                                                                     | Where                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 2026-12-03 | R-5 grace applies only when the umbrella is **unreachable**; a fresh `suspended`/`read_only` snapshot is enforced at once (D19 vs V4 gate 4) | `plans/sprint-3-events-entitlements-webhooks.md` A1 |
-| 2026-12-03 | After the 24 h grace: read-only lock (reads continue if the last verified state allowed them; all writes 503)                                | same, A2                                            |
-| 2026-12-03 | GitHub Packages needs the owner scope: publish as `@anish-2025dev/suntek-<name>`; consumers alias them back to `@suntek/*`                   | same, A3                                            |
-| 2026-12-03 | Route risk defaults: GET = read, other methods = **high** unless a route is explicitly allow-listed as low-risk                              | same, E5                                            |
-| 2026-12-03 | `/oauth2/authorize` and the code exchange apply the same MFA and organization-status rules as interactive sign-in (found by tests)           | ADR 0009 §6                                         |
+| Date       | Decision                                                                                                                                                      | Where                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 2026-12-03 | R-5 grace applies only when the umbrella is **unreachable**; a fresh `suspended`/`read_only` snapshot is enforced at once (D19 vs V4 gate 4)                  | `plans/sprint-3-events-entitlements-webhooks.md` A1 |
+| 2026-12-03 | After the 24 h grace: read-only lock (reads continue if the last verified state allowed them; all writes 503)                                                 | same, A2                                            |
+| 2026-12-03 | GitHub Packages needs the owner scope: publish as `@anish-2025dev/suntek-<name>`; consumers alias them back to `@suntek/*`                                    | same, A3                                            |
+| 2026-12-03 | Route risk defaults: GET = read, other methods = **high** unless a route is explicitly allow-listed as low-risk                                               | same, E5                                            |
+| 2026-12-03 | Product UI manifests are **pinned by operators** (uploaded, hashed, append-only, explicitly activated); the shell never fetches manifests from products (D20) | `plans/sprint-4-consoles-shell.md` B1               |
+| 2026-12-03 | Agreement gate: every published agreement of a product must be accepted by an active **owner** with an MFA-verified session; a new version re-opens the gate  | same, B4/B5                                         |
+| 2026-12-03 | Organization suspension denies everything (reads too) and revokes all of the org's sessions; reversible by an operator                                        | same, B6                                            |
+| 2026-12-03 | `/oauth2/authorize` and the code exchange apply the same MFA and organization-status rules as interactive sign-in (found by tests)                            | ADR 0009 §6                                         |
 
 ## 8. Working agreement (owner, 2026-12-03)
 
