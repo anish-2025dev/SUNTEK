@@ -236,3 +236,66 @@ No requirement is dropped; U1–U5 are all covered across the two PRs.
 - The access-state gate.
 - The error boundary.
 - The API client (envelope, CSRF header, 401 → single refresh → retry once).
+
+## 9. Sprint 4b-2 execution design (analysed 2026-12-03, before coding)
+
+**Scope:** `apps/umbrella-console-web` (U2) and the console Playwright suite (U5, console half).
+No backend changes are expected. Every screen maps to an existing `/v1/admin/*` route
+(`docs/openapi/umbrella-api.json`).
+
+**Operator session:**
+
+- Sign-in is `POST /v1/identity/operator/login` → `/operator/mfa` (TOTP is mandatory).
+- Correction to U2: operators are always provisioned with TOTP by `identity-api admin:create`, so
+  the console has no enrolment step. An operator without TOTP cannot exist.
+- Refresh uses `/operator/refresh` (`__Host-suntek_op` cookie) through `@suntek/auth-client`, with
+  lock `suntek:refresh:op` and channel `suntek:auth:op`. Access tokens stay in memory. Logout calls
+  `/operator/logout`.
+- Roles are enforced by the server only. A 403 shows "Your role cannot do this"; nothing is hidden
+  as a security control.
+
+**Screens → routes:**
+
+- **Products:** list (keyset "Load more"), create (first-party requires `manifestUrl`), detail.
+  - Status: activate, maintenance or retire, with `expectedVersion`.
+  - Plans: list and create. Money is a minor-unit string, never a float.
+  - Manifests: upload JSON, validated in the browser with `@suntek/contracts` `productUiManifest`
+    before submit; list; activate with the product version.
+  - Agreements: upload a `.md`/`.pdf` file (≤ 640 KiB, base64 in the browser), list, view the
+    bytes (re-verified by SHA-256), publish.
+- **Organizations:** keyset list; 1-form onboarding (customer, legal entity, org, owner email,
+  subscriptions); detail.
+  - Onboarding shows the owner invite token **once**, in a dialog, never stored. Closing the dialog
+    discards it.
+  - Detail: status suspend/reactivate (with `expectedVersion` and a reason code), and add a
+    subscription.
+  - Per subscription: the single toggle (`targetState` restricted to the state machine's allowed
+    transitions), legal hold, maintenance, and keyset history.
+- **409 reconciliation:** `VERSION_CONFLICT` details carry `currentVersion`/`currentState`. The
+  console shows "changed by someone else: now X", refetches the organization, and asks the operator
+  to confirm again against the new version. It never auto-retries a state change.
+- **Webhooks:** register (the secret is shown once), rotate (shown once), enable/disable,
+  deliveries (keyset), redeliver.
+- **Audit log:** keyset list, optionally filtered by organization.
+
+**Idempotency:** each form submission draws one `Idempotency-Key`. A retry of the _same_ submission
+after a network error reuses it, so a lost response is never applied twice. A new submission draws
+a new key.
+
+**Edge:** a second Caddy site, `{$CONSOLE_ADDRESS}`, with the same headers and gateway proxy and no
+product routes. E2E serves it on `http://localhost:8081`; identity and the gateway add that origin
+to `ALLOWED_ORIGINS`.
+
+**Tests:**
+
+- Unit tests (jsdom): transition options, conflict reconciliation, agreement file encoding and
+  limits, manifest validation, one-time secret dialog.
+- E2E (`e2e/umbrella-console.spec.ts`):
+  1. Operator TOTP sign-in.
+  2. Onboarding through the form; the invite token is shown once and is gone after closing.
+  3. Suspend a subscription.
+  4. A concurrent API change with the same version → the UI shows a 409 → reconcile → the retry
+     succeeds.
+  5. Agreement upload and publish.
+  6. Webhook register with the secret shown once.
+  7. Audit log lists the actions.
