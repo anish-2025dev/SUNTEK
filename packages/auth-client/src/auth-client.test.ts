@@ -121,9 +121,9 @@ describe('createBrowserTokenManager', () => {
       constructor(name: string) {
         names.push(name);
       }
-      postMessage(): void {}
-      addEventListener(): void {}
-      close(): void {}
+      readonly postMessage = vi.fn();
+      readonly addEventListener = vi.fn();
+      readonly close = vi.fn();
     }
     vi.stubGlobal('BroadcastChannel', FakeChannel);
     try {
