@@ -1,0 +1,43 @@
+{
+  "name": "suntek-ecosystem",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "deps:check": "depcruise apps services products packages --config .dependency-cruiser.cjs",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "db:bootstrap": "pnpm --filter @suntek/umbrella-api run db:bootstrap",
+    "db:migrate": "pnpm --filter @suntek/umbrella-api run db:migrate",
+    "dev": "pnpm --filter @suntek/umbrella-api run dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "@redocly/cli": "^2.87.0",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "dependency-cruiser": "^18.9.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.4.0",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
