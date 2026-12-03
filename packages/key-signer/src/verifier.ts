@@ -1,4 +1,12 @@
-import { createLocalJWKSet, jwtVerify, type JSONWebKeySet, type JWK, type JWTPayload } from 'jose';
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  jwtVerify,
+  type JSONWebKeySet,
+  type JWK,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+} from 'jose';
 import { SIGNING_ALG } from './signer.js';
 
 export interface VerifyOptions {
@@ -15,7 +23,21 @@ export interface VerifyOptions {
 
 export type VerifyResult =
   | { ok: true; payload: JWTPayload; kid: string }
-  | { ok: false; reason: 'invalid' | 'expired' | 'claims' };
+  | { ok: false; reason: 'invalid' | 'expired' | 'claims' | 'unavailable' };
+
+/** A JWKS published by another service, fetched over HTTPS with bounded timeouts and caching. */
+export interface RemoteJwksOptions {
+  url: URL;
+  /** Per-fetch timeout (default 2 s). */
+  timeoutMs?: number;
+  /** Minimum time between refetches triggered by an unknown `kid` (default 30 s). */
+  cooldownMs?: number;
+  /** Maximum age of the cached key set (default 10 min). */
+  cacheMaxAgeMs?: number;
+}
+
+/** jose error codes meaning "the key set could not be obtained", not "the token is bad". */
+const UNAVAILABLE_CODES = new Set(['ERR_JWKS_TIMEOUT', 'ERR_JOSE_GENERIC']);
 
 /**
  * Verifies ES256 JWTs against a JWKS that may hold several overlapping `kid`s (rotation).
@@ -23,9 +45,17 @@ export type VerifyResult =
  * are rejected.
  */
 export class JwtVerifier {
-  private readonly keySet: ReturnType<typeof createLocalJWKSet>;
+  private readonly keySet: JWTVerifyGetKey;
 
-  constructor(jwks: JSONWebKeySet | readonly JWK[]) {
+  constructor(jwks: JSONWebKeySet | readonly JWK[] | RemoteJwksOptions) {
+    if ('url' in jwks) {
+      this.keySet = createRemoteJWKSet(jwks.url, {
+        timeoutDuration: jwks.timeoutMs ?? 2_000,
+        cooldownDuration: jwks.cooldownMs ?? 30_000,
+        cacheMaxAge: jwks.cacheMaxAgeMs ?? 600_000,
+      });
+      return;
+    }
     const keys: JWK[] = isKeyArray(jwks) ? [...jwks] : [...jwks.keys];
     for (const k of keys) {
       if (k.kty !== 'EC' || k.crv !== 'P-256' || !k.kid) {
@@ -57,6 +87,9 @@ export class JwtVerifier {
       const code = (err as { code?: string }).code;
       if (code === 'ERR_JWT_EXPIRED') return { ok: false, reason: 'expired' };
       if (code === 'ERR_JWT_CLAIM_VALIDATION_FAILED') return { ok: false, reason: 'claims' };
+      // Remote key set unreachable (timeout, network, bad response): callers fail closed with 503.
+      if (code === undefined || UNAVAILABLE_CODES.has(code))
+        return { ok: false, reason: 'unavailable' };
       return { ok: false, reason: 'invalid' };
     }
   }

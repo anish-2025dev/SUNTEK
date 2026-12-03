@@ -3,7 +3,7 @@ import { sql, type Kysely } from 'kysely';
 import { AppError } from '@suntek/contracts';
 import type { JwtVerifier } from '@suntek/key-signer';
 import { isUuid } from '@suntek/tenant-db';
-import type { Database } from '../db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 
 export const ADMIN_ROLES = ['super_admin', 'billing_ops', 'support_ops', 'auditor'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];

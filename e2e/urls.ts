@@ -1,0 +1,3 @@
+export const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://127.0.0.1:4300';
+export const UMBRELLA_API_URL = process.env.UMBRELLA_API_URL ?? 'http://127.0.0.1:4100';
+export const IDENTITY_API_URL = process.env.IDENTITY_API_URL ?? 'http://127.0.0.1:4200';

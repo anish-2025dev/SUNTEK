@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { buildApp } from '../src/app.js';
-import type { Database } from '../src/db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 
 /** Writes the OpenAPI 3.1 contract to docs/openapi/umbrella-api.json (no database connection made). */
 const db = new Kysely<Database>({

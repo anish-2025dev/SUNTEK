@@ -17,6 +17,7 @@ Every HTTP error is `{ "error": { "code", "message", "retryable", "details"?, "p
 | 429    | `RATE_LIMITED`                                                                                                        |
 | 500    | `INTERNAL`                                                                                                            |
 | 503    | `MAINTENANCE_MODE`, `ENTITLEMENT_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE`                                               |
+| 504    | `UPSTREAM_TIMEOUT` (gateway: the upstream did not answer within its timeout)                                          |
 
 ## PII and logging
 

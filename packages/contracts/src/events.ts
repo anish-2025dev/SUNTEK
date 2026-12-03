@@ -73,10 +73,43 @@ export const productStatusChangedV1 = z
   .strict();
 export type ProductStatusChangedV1 = z.infer<typeof productStatusChangedV1>;
 
+/** Sessions revoked in PostgreSQL; consumers (gateway cache, relay) re-apply `revoked:sid:*`. */
+export const sessionsRevokedV1 = z
+  .object({
+    sessionKind: z.enum(['customer', 'operator']),
+    sids: z.array(z.uuid()).min(1).max(1000),
+    reason: z.enum([
+      'logout',
+      'logout_everywhere',
+      'refresh_reuse',
+      'membership_removed',
+      'organization_suspended',
+      'identity_disabled',
+      'admin_disabled',
+    ]),
+    revokedAt: at,
+  })
+  .strict();
+export type SessionsRevokedV1 = z.infer<typeof sessionsRevokedV1>;
+
+/** A membership became active (invite accepted). Identifiers only: products link their own records. */
+export const membershipActivatedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    membershipId: z.uuid(),
+    isOwner: z.boolean(),
+    membershipVersion: version,
+    activatedAt: at,
+  })
+  .strict();
+export type MembershipActivatedV1 = z.infer<typeof membershipActivatedV1>;
+
 export const EVENT_TYPES = {
   subscriptionStateChanged: 'subscription.state_changed.v1',
   subscriptionLegalHoldChanged: 'subscription.legal_hold_changed.v1',
   organizationOnboarded: 'organization.onboarded.v1',
   productRegistered: 'product.registered.v1',
   productStatusChanged: 'product.status_changed.v1',
+  sessionsRevoked: 'identity.sessions_revoked.v1',
+  membershipActivated: 'identity.membership_activated.v1',
 } as const;

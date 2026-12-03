@@ -66,6 +66,9 @@ export function decideTransition(req: TransitionRequest): TransitionDecision {
       return { ok: true };
     case 'support':
       return { ok: false, code: 'FORBIDDEN', reason: 'SUPPORT_CANNOT_TOGGLE' };
+    case 'member':
+      // Customers never toggle their own subscriptions; only the operator plane does.
+      return { ok: false, code: 'FORBIDDEN', reason: 'MEMBER_CANNOT_TOGGLE' };
     case 'platform_admin':
       return decideForAdmin(req, leavingProtectedSuspension);
   }

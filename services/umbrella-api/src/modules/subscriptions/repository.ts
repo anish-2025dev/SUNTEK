@@ -1,6 +1,6 @@
 import { sql, type Insertable, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { KeysetCursor } from '@suntek/contracts';
-import type { Database, SubscriptionHistoryTable, SubscriptionsTable } from '../../db/schema.js';
+import type { Database, SubscriptionHistoryTable, SubscriptionsTable } from '@suntek/umbrella-db';
 import { afterCursor, cursorTimestamp } from '../../http/pagination.js';
 
 type Db = Kysely<Database> | Transaction<Database>;

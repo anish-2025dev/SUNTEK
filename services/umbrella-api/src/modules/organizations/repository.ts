@@ -7,7 +7,7 @@ import type {
   InvitesTable,
   LegalEntitiesTable,
   OrganizationsTable,
-} from '../../db/schema.js';
+} from '@suntek/umbrella-db';
 import { afterCursor, cursorTimestamp } from '../../http/pagination.js';
 
 type Db = Kysely<Database> | Transaction<Database>;

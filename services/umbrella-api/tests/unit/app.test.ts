@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '@suntek/contracts';
 import { buildApp } from '../../src/app.js';
-import type { Database } from '../../src/db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 import { loadConfig } from '../../src/config.js';
 
 let app: FastifyInstance;

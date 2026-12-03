@@ -1,6 +1,6 @@
 import type { Kysely, Selectable } from 'kysely';
 import type { KeysetCursor } from '@suntek/contracts';
-import type { AuditEventsTable, Database } from '../../db/schema.js';
+import type { AuditEventsTable, Database } from '@suntek/umbrella-db';
 import { afterCursor, cursorTimestamp } from '../../http/pagination.js';
 
 export type AuditRow = Selectable<AuditEventsTable> & { cursor_ts: string };

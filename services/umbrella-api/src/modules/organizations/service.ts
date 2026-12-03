@@ -8,8 +8,8 @@ import {
   sha256,
   type ISecretProvider,
 } from '@suntek/crypto-kit';
-import type { Database } from '../../db/schema.js';
-import { appendAudit, appendOutbox } from '../../db/events.js';
+import type { Database } from '@suntek/umbrella-db';
+import { appendAudit, appendOutbox } from '@suntek/umbrella-db';
 import type { AdminPrincipal } from '../../http/admin-auth.js';
 import {
   requestFingerprint,

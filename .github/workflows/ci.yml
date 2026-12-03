@@ -57,7 +57,8 @@ jobs:
       - name: OpenAPI 3.1 contract is current
         run: |
           pnpm --filter @suntek/umbrella-api openapi
-          git diff --exit-code -- docs/openapi || { echo '::error::docs/openapi is stale; run pnpm --filter @suntek/umbrella-api openapi'; exit 1; }
+          pnpm --filter @suntek/identity-api openapi
+          git diff --exit-code -- docs/openapi || { echo '::error::docs/openapi is stale; run the openapi script of each service'; exit 1; }
       - name: OpenAPI 3.1 lint
         run: pnpm exec redocly lint docs/openapi/*.json
 
@@ -78,7 +79,7 @@ jobs:
       - name: Fresh migration run from scratch
         run: pnpm db:bootstrap && pnpm db:migrate
       - name: Migration, trigger and RLS negative suite
-        run: pnpm exec vitest run --project integration services/umbrella-api/tests/integration/db
+        run: pnpm exec vitest run --project integration packages/umbrella-db
       - if: failure()
         run: $COMPOSE logs --no-color postgres | tail -200
 
@@ -134,14 +135,18 @@ jobs:
         run: pnpm audit --audit-level=high
       - name: Trivy filesystem (dependencies, secrets, IaC/Dockerfile misconfig)
         run: trivy fs --quiet --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --skip-dirs node_modules .
-      - name: Build image and Trivy container scan
+      - name: Build images and Trivy container scan
         run: |
-          docker build -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:ci .
-          trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 suntek/umbrella-api:ci
+          for svc in umbrella-api identity-api gateway-bff; do
+            docker build -f services/$svc/Dockerfile -t suntek/$svc:ci .
+            trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 suntek/$svc:ci
+          done
       - name: SBOM (CycloneDX)
         run: |
           trivy fs --quiet --format cyclonedx --output sbom-repo.cdx.json --skip-dirs node_modules .
-          trivy image --quiet --format cyclonedx --output sbom-umbrella-api.cdx.json suntek/umbrella-api:ci
+          for svc in umbrella-api identity-api gateway-bff; do
+            trivy image --quiet --format cyclonedx --output sbom-$svc.cdx.json suntek/$svc:ci
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
@@ -160,20 +165,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci/stack-env.sh
-      - name: Boot the full stack (databases, cache, storage, umbrella-api container)
+      - name: Boot the full stack (databases, cache, storage, umbrella-api, identity-api, gateway-bff)
         run: |
           $COMPOSE up -d --wait
           pnpm db:bootstrap && pnpm db:migrate
-          docker build -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:e2e .
-          docker run -d --name umbrella-api --network host \
-            -e APP_ENV=test -e PORT=4100 -e LOG_LEVEL=info \
-            -e UMBRELLA_DB_URL -e UMBRELLA_TENANT_DB_URL \
-            suntek/umbrella-api:e2e
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/ready && break; sleep 1; done
+          for svc in umbrella-api identity-api gateway-bff; do
+            docker build -f services/$svc/Dockerfile -t suntek/$svc:e2e .
+          done
+          scripts/ci/e2e-boot.sh e2e
       - name: Playwright acceptance suite
         run: pnpm exec playwright test --config e2e/playwright.config.ts
       - if: failure()
-        run: docker logs umbrella-api 2>&1 | tail -200
+        run: |
+          for svc in umbrella-api identity-api gateway-bff; do docker logs $svc 2>&1 | tail -200; done
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -213,6 +217,32 @@ jobs:
         run: |
           $COMPOSE up -d --wait
           pnpm exec vitest run --project integration packages/object-store
+      - name: Native ${{ matrix.platform }} identity-api image (glibc native argon2) + smoke test
+        run: |
+          pnpm db:bootstrap && pnpm db:migrate
+          docker build --platform ${{ matrix.platform }} -f services/identity-api/Dockerfile -t suntek/identity-api:arch .
+          docker run -d --name id-smoke --network host \
+            -e PORT=4200 -e IDENTITY_DB_URL -e IDENTITY_REDIS_URL -e IDENTITY_ISSUER=http://127.0.0.1:4200 \
+            -e IDENTITY_SIGNING_KEY_PEM -e IDENTITY_SIGNING_KID \
+            -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
+            suntek/identity-api:arch
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4200/health && break; sleep 1; done
+          # Exercises the native Argon2 binary: an unknown account must get a clean 401, not a crash.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4200/v1/identity/auth/login \
+            -H 'content-type: application/json' -H 'x-requested-with: suntek-web' \
+            -d '{"email":"nobody@example.test","password":"not-a-real-password"}')
+          [ "$code" = 401 ] || { docker logs id-smoke; exit 1; }
+      - name: Native ${{ matrix.platform }} gateway-bff image + smoke test
+        run: |
+          docker build --platform ${{ matrix.platform }} -f services/gateway-bff/Dockerfile -t suntek/gateway-bff:arch .
+          docker run -d --name gw-smoke --network host \
+            -e PORT=4300 -e GATEWAY_REDIS_URL -e IDENTITY_ISSUER=http://127.0.0.1:4200 \
+            -e IDENTITY_JWKS_URL=http://127.0.0.1:4200/.well-known/jwks.json \
+            -e IDENTITY_UPSTREAM_URL=http://127.0.0.1:4200 -e UMBRELLA_UPSTREAM_URL=http://127.0.0.1:4100 \
+            -e GATEWAY_ISSUER=http://127.0.0.1:4300 -e GATEWAY_ASSERTION_KEY_PEM -e GATEWAY_ASSERTION_KID \
+            suntek/gateway-bff:arch
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4300/health/ready && exit 0; sleep 1; done
+          docker logs gw-smoke; exit 1
       - name: Backup (pg_dump + age) -> restore verification drill
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq age

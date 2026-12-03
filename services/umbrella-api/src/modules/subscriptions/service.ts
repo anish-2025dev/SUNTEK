@@ -7,8 +7,8 @@ import {
   type Page,
 } from '@suntek/contracts';
 import { isUuid } from '@suntek/tenant-db';
-import type { Database } from '../../db/schema.js';
-import { appendAudit, appendOutbox, type AuditInput, type OutboxInput } from '../../db/events.js';
+import type { Database } from '@suntek/umbrella-db';
+import { appendAudit, appendOutbox, type AuditInput, type OutboxInput } from '@suntek/umbrella-db';
 import type { AdminPrincipal } from '../../http/admin-auth.js';
 import {
   requestFingerprint,

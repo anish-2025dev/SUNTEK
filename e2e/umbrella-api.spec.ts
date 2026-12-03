@@ -1,14 +1,19 @@
 import { expect, test } from '@playwright/test';
+import { UMBRELLA_API_URL } from './urls.js';
 
 test.describe('umbrella-api (booted stack)', () => {
-  test('is live and ready against PostgreSQL 18', async ({ request }) => {
-    expect((await request.get('/health')).status()).toBe(200);
-    const ready = await request.get('/ready');
+  test('is live and ready against PostgreSQL 18 (health needs no gateway assertion)', async ({
+    request,
+  }) => {
+    expect((await request.get(`${UMBRELLA_API_URL}/health`)).status()).toBe(200);
+    const ready = await request.get(`${UMBRELLA_API_URL}/ready`);
     expect(ready.status()).toBe(200);
     expect(await ready.json()).toEqual({ status: 'ok' });
   });
 
-  test('returns the standard error envelope and security headers', async ({ request }) => {
+  test('returns the standard error envelope and security headers through the gateway', async ({
+    request,
+  }) => {
     const res = await request.get('/v1/does-not-exist');
     expect(res.status()).toBe(404);
     const body = (await res.json()) as { error: { code: string }; requestId: string };
@@ -23,6 +28,7 @@ test.describe('umbrella-api (booted stack)', () => {
       const res = await request.post('/v1/admin/organizations', {
         headers: {
           ...headers,
+          'x-requested-with': 'suntek-web',
           'idempotency-key': `e2e_${crypto.randomUUID().replaceAll('-', '')}`,
         },
         data: {},
@@ -30,5 +36,12 @@ test.describe('umbrella-api (booted stack)', () => {
       expect(res.status()).toBe(401);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe('UNAUTHORIZED');
     }
+  });
+
+  test('umbrella-api refuses direct calls that bypass the gateway', async ({ request }) => {
+    const res = await request.get(`${UMBRELLA_API_URL}/v1/admin/products`, {
+      headers: { 'x-auth-admin-id': 'forged', 'x-service-assertion': 'forged.jwt.value' },
+    });
+    expect(res.status()).toBe(401);
   });
 });
