@@ -1,6 +1,7 @@
 # Suntek edge (plan U4): one site per web app, same-origin API proxy to the gateway, strict headers.
 # Environment:
 #   SHELL_ADDRESS     site address of the workspace shell (e.g. ":8080" locally, "app.example.com")
+#   CONSOLE_ADDRESS   site address of the operator console (e.g. ":8081", "console.example.com")
 #   GATEWAY_UPSTREAM  gateway-bff host:port
 # Product UI upstreams are per environment: /etc/caddy/products/*.caddy holds one
 # `handle /{productKey}/* { reverse_proxy ... }` block per first-party product.
@@ -52,4 +53,11 @@
 	import gateway_proxy
 	import /etc/caddy/products/*.caddy
 	import spa /srv/workspace-shell
+}
+
+# Operator console: its own origin (own cookies and CSP), no product UI routes.
+{$CONSOLE_ADDRESS} {
+	import security_headers
+	import gateway_proxy
+	import spa /srv/umbrella-console
 }

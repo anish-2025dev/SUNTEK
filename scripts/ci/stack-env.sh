@@ -55,6 +55,7 @@ lines=(
   "E2E_WEBHOOK_CERT_PEM=$WHCERT"
   "E2E_EVENTS_ADMIN_EMAIL=e2e-events@example.test"
   "E2E_SHELL_ADMIN_EMAIL=e2e-shell@example.test"
+  "E2E_CONSOLE_ADMIN_EMAIL=e2e-console@example.test"
   "SUNTEK_DATA_KEYS=kci:$DATAKEY"
   "SUNTEK_ACTIVE_DATA_KEY=kci"
   "SUNTEK_LOOKUP_KEY=$LOOKUPKEY"

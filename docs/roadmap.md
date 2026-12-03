@@ -5,16 +5,16 @@ only when all seven CI gates pass.
 
 ## Stage status
 
-| Stage                     | Branch / PR                                                   | Status                             |
-| ------------------------- | ------------------------------------------------------------- | ---------------------------------- |
-| 0 — Foundation            | `feature/sprint-0-foundation`, PR #1                          | ✅ built, CI green, awaiting merge |
-| 1 — Umbrella data plane   | `feature/sprint-1-umbrella-data-plane`, PR #2 (stacked on #1) | ✅ built, awaiting CI/merge        |
-| 2 — Identity & gateway    | `feature/sprint-2-identity-gateway` (stacked on #2)           | 🚧 in progress                     |
-| 3 — Events & entitlements | —                                                             | ⏳                                 |
-| 4 — Consoles              | —                                                             | ⏳                                 |
-| 5 — Product planes        | —                                                             | ⏳                                 |
-| 6 — Billing & support     | —                                                             | ⏳                                 |
-| 7 — Cloud & DR            | —                                                             | ⏳                                 |
+| Stage                     | Branch / PR                                   | Status                            |
+| ------------------------- | --------------------------------------------- | --------------------------------- |
+| 0 — Foundation            | `feature/sprint-0-foundation`, PR #1          | ✅ merged → `dev`                 |
+| 1 — Umbrella data plane   | `feature/sprint-1-umbrella-data-plane`, PR #2 | ✅ merged → `dev`                 |
+| 2 — Identity & gateway    | `feature/sprint-2-identity-gateway`, PR #3    | ✅ merged → `dev`                 |
+| 3 — Events & entitlements | `feature/sprint-3-*`, PR #4                   | ✅ merged → `dev`                 |
+| 4 — Consoles              | PR #5 (4a), PR #6 (4b-1), 4b-2 in review      | 🟢 4a/4b-1 merged; 4b-2 in review |
+| 5 — Product planes        | —                                             | ⏳                                |
+| 6 — Billing & support     | —                                             | ⏳                                |
+| 7 — Cloud & DR            | —                                             | ⏳                                |
 
 Exit criteria for every stage: tests for happy paths, edge cases, tenant RLS, concurrency and failure
 modes; all CI gates green; docs/ADRs/OpenAPI/`.env.example` updated; V4 acceptance gates touched by the

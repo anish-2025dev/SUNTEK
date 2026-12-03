@@ -1,4 +1,9 @@
-import type { ActorKind, ReasonCategory, SubscriptionState } from '@suntek/contracts';
+import {
+  SUBSCRIPTION_TRANSITIONS,
+  type ActorKind,
+  type ReasonCategory,
+  type SubscriptionState,
+} from '@suntek/contracts';
 import type { AdminRole } from '../../http/admin-auth.js';
 
 /**
@@ -6,15 +11,7 @@ import type { AdminRole } from '../../http/admin-auth.js';
  * rule is unit-tested. `archived_deleted` is terminal and only reachable through the two-person
  * purge workflow (Sprint 6/7), never through the toggle.
  */
-export const TRANSITIONS: Readonly<Record<SubscriptionState, readonly SubscriptionState[]>> = {
-  trial: ['active', 'grace_period', 'read_only', 'suspended', 'deactivated'],
-  active: ['grace_period', 'read_only', 'suspended', 'deactivated'],
-  grace_period: ['active', 'read_only', 'suspended', 'deactivated'],
-  read_only: ['active', 'suspended', 'deactivated'],
-  suspended: ['active', 'read_only', 'deactivated'],
-  deactivated: ['active', 'archived_deleted'],
-  archived_deleted: [],
-};
+export const TRANSITIONS = SUBSCRIPTION_TRANSITIONS;
 
 export interface TransitionRequest {
   from: SubscriptionState;
