@@ -51,6 +51,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/auth-client: {}
+
   packages/contracts:
     dependencies:
       zod:
@@ -103,6 +105,12 @@ importers:
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
+
+  packages/service-assertion:
+    dependencies:
+      '@suntek/key-signer':
+        specifier: workspace:*
+        version: link:../key-signer
 
   packages/tenant-db:
     dependencies:
