@@ -6,11 +6,15 @@ import type { Databases } from './db/database.js';
 import type { ISecretProvider } from '@suntek/crypto-kit';
 import { createAdminGuard, type AdminAuthOptions } from './http/admin-auth.js';
 import { requireServiceAssertions } from './http/service-assertion.js';
+import type { IObjectStore } from '@suntek/object-store';
+import { agreementRoutes } from './modules/agreements/routes.js';
 import { auditRoutes } from './modules/audit/routes.js';
 import { entitlementRoutes } from './modules/entitlements/routes.js';
 import type { LeaseIssuer } from './modules/entitlements/service.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { manifestRoutes } from './modules/manifests/routes.js';
 import { organizationRoutes } from './modules/organizations/routes.js';
+import type { RevocationSink } from './modules/organizations/service.js';
 import { productRoutes } from './modules/products/routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/routes.js';
 import { webhookRoutes } from './modules/webhooks/routes.js';
@@ -36,6 +40,13 @@ export interface AppDeps {
   peers?: ReadonlyMap<string, string> | undefined;
   /** Test/development only (config refuses it when deployed). */
   webhookAllowPrivateTargets?: boolean | undefined;
+  /**
+   * `revoked:sid:*` writer for organization suspension (fast path after commit). The outbox relay
+   * re-applies every revocation, so absence only delays gateway-side rejection, never loses it.
+   */
+  revocations?: RevocationSink | undefined;
+  /** Agreement bytes (umbrella prefix). Absent → agreement upload/publish/content return 503. */
+  objectStore?: IObjectStore | undefined;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -74,8 +85,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     guard: createAdminGuard(deps.dbs.control, deps.adminAuth),
   };
   await app.register(productRoutes(adminDeps));
-  await app.register(organizationRoutes({ ...adminDeps, secrets: deps.secrets }));
+  await app.register(
+    organizationRoutes({ ...adminDeps, secrets: deps.secrets, revocations: deps.revocations }),
+  );
   await app.register(subscriptionRoutes(adminDeps));
+  await app.register(manifestRoutes(adminDeps));
+  await app.register(agreementRoutes({ ...adminDeps, objectStore: deps.objectStore }));
   await app.register(auditRoutes(adminDeps));
   await app.register(
     webhookRoutes({

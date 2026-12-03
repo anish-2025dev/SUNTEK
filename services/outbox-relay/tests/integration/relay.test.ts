@@ -2,7 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { connectRedis, createRedis, StreamConsumer, type Redis } from '@suntek/redis-kit';
+import {
+  connectRedis,
+  createRedis,
+  RevocationStore,
+  StreamConsumer,
+  type Redis,
+} from '@suntek/redis-kit';
 import { processOnce, type Database } from '@suntek/umbrella-db';
 import { createTestDatabase, type TestDatabase } from '@suntek/umbrella-db/testing';
 import { runJanitor } from '../../src/janitor.js';
@@ -138,6 +144,42 @@ describe('outbox relay', () => {
     expect(dead).toEqual([eventId]);
     expect(await statuses()).toEqual({ dead: 1 });
     expect(await streamEventIds()).toEqual([]);
+  });
+
+  it('re-applies revoked:sid:* from sessions_revoked events before acknowledging them', async () => {
+    const sids = [randomUUID(), randomUUID()];
+    const payload = {
+      sessionKind: 'customer',
+      sids,
+      reason: 'organization_suspended',
+      revokedAt: new Date().toISOString(),
+    };
+    const insert = (p: unknown) =>
+      admin.query<{ event_id: string }>(
+        `insert into umbrella.outbox_events (aggregate_type, aggregate_id, aggregate_version, event_type, payload)
+         values ('organization', gen_random_uuid(), 1, 'identity.sessions_revoked.v1', $1) returning event_id`,
+        [JSON.stringify(p)],
+      );
+    await insert(payload);
+    const store = new RevocationStore(redis, 1_025);
+    // Revocation store down: the event is not published and retries later (never lost).
+    const failing = relay({
+      revocations: { revoke: () => Promise.reject(new Error('NOPERM')) },
+    });
+    expect(await failing.tick()).toMatchObject({ leased: 1, published: 0, failed: 1 });
+    expect(await streamEventIds()).toEqual([]);
+    for (const sid of sids) expect(await store.isRevoked(sid)).toBe(false);
+
+    await admin.query(`update umbrella.outbox_events set available_at = now()`);
+    expect(await relay({ revocations: store }).tick()).toMatchObject({ published: 1 });
+    for (const sid of sids) expect(await store.isRevoked(sid)).toBe(true);
+    expect(await statuses()).toEqual({ published: 1 });
+
+    // A malformed payload can never be applied: it is retried towards dead, never acknowledged.
+    await admin.query('delete from umbrella.outbox_events');
+    await insert({ sids: ['not-a-uuid'] });
+    expect(await relay({ revocations: store }).tick()).toMatchObject({ published: 0, failed: 1 });
+    expect(await statuses()).toEqual({ pending: 1 });
   });
 
   it('janitor prunes only old published events and old dedupe rows, in bounded batches', async () => {

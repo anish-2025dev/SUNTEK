@@ -26,6 +26,8 @@ function claims(
     sub_version: '1',
     legal_hold: false,
     maintenance: false,
+    org_active: true,
+    agreement_pending: false,
     ...extra,
   } satisfies EntitlementLeaseClaims;
 }
@@ -149,6 +151,47 @@ describe('entitlement guard', () => {
     ).toBe(true);
     await g.check(ORG, 'read');
     expect(source.calls).toBe(2);
+  });
+
+  it('maps restrictions to specific codes: maintenance 503 + Retry-After, agreement, org suspension', async () => {
+    source.next = () => source.sign(claims('read', { state: 'active', maintenance: true }));
+    const g = guard();
+    expect((await g.check(ORG, 'read')).allowed).toBe(true);
+    await expect(g.enforce(ORG, 'low')).rejects.toMatchObject({
+      code: 'MAINTENANCE_MODE',
+      status: 503,
+      retryAfterSeconds: 300,
+    });
+    source.next = () => source.sign(claims('read', { state: 'active', agreement_pending: true }));
+    await g.handleEvent({
+      type: 'agreement.published.v1',
+      payload: JSON.stringify({ productKey: PRODUCT }),
+    });
+    expect(await g.check(ORG, 'high')).toMatchObject({ allowed: false, code: 'AGREEMENT_PENDING' });
+    expect((await g.check(ORG, 'read')).allowed).toBe(true);
+    source.next = () => source.sign(claims('none', { state: 'active', org_active: false }));
+    // Organization events carry no product key and still reach every product's guard.
+    expect(
+      await g.handleEvent({
+        type: 'organization.status_changed.v1',
+        payload: JSON.stringify({ organizationId: ORG, toStatus: 'suspended' }),
+      }),
+    ).toBe(true);
+    expect(await g.check(ORG, 'read')).toMatchObject({
+      allowed: false,
+      code: 'ORGANIZATION_SUSPENDED',
+    });
+  });
+
+  it('access decides, restriction flags only pick the error code', async () => {
+    // Issuers cap access themselves; the guard trusts `access` and uses flags only for the code.
+    source.next = () => source.sign(claims('full', { maintenance: true }));
+    expect((await guard().check(ORG, 'high')).allowed).toBe(true);
+    source.next = () => source.sign(claims('none', { maintenance: true }));
+    expect(await guard({ l2: new MemoryCache() }).check(ORG, 'read')).toMatchObject({
+      allowed: false,
+      code: 'PRODUCT_SUSPENDED',
+    });
   });
 
   it('Umbrella unreachable: grace for read/low, high fails closed, read-only lock after 24 h', async () => {

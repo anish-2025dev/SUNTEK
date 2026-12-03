@@ -60,6 +60,7 @@ export function toProductDto(r: repo.ProductRow): ProductDto {
     lifecycleUrl: r.lifecycle_url,
     defaultRetentionDays: r.default_retention_days,
     offlineLeaseMaxSeconds: r.offline_lease_max_seconds,
+    activeManifestId: r.active_manifest_id,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };

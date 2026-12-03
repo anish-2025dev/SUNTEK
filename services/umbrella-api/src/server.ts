@@ -1,6 +1,7 @@
 import { LocalSecretProvider } from '@suntek/crypto-kit';
 import { JwtVerifier, LocalEs256Signer } from '@suntek/key-signer';
-import { connectRedis, ReplayCache } from '@suntek/redis-kit';
+import { connectRedis, ReplayCache, RevocationStore } from '@suntek/redis-kit';
+import { S3ObjectStore } from '@suntek/object-store';
 import { AssertionVerifier } from '@suntek/service-assertion';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
@@ -53,6 +54,20 @@ const lease =
         ttlSeconds: config.ENTITLEMENT_LEASE_TTL_SECONDS,
       }
     : undefined;
+const objectStore =
+  config.S3_ENDPOINT !== undefined &&
+  config.S3_ACCESS_KEY !== undefined &&
+  config.S3_SECRET_KEY !== undefined
+    ? new S3ObjectStore({
+        flavor: config.STORAGE_PROVIDER === 'oci_s3' ? 'oci' : 'generic',
+        endpoint: config.S3_ENDPOINT,
+        region: config.S3_REGION,
+        bucket: config.UMBRELLA_S3_BUCKET,
+        prefix: 'umbrella/',
+        accessKeyId: config.S3_ACCESS_KEY,
+        secretAccessKey: config.S3_SECRET_KEY,
+      })
+    : undefined;
 const app = await buildApp({
   config,
   dbs,
@@ -62,11 +77,15 @@ const app = await buildApp({
   lease,
   peers,
   webhookAllowPrivateTargets: config.WEBHOOK_ALLOW_PRIVATE_TARGETS,
+  // Access tokens live ≤ 900 s; the key must outlive them plus skew (CLAUDE.md §4).
+  revocations: redis ? new RevocationStore(redis, RevocationStore.ttlFor(900, 5)) : undefined,
+  objectStore,
 });
 if (!serviceAssertions)
   app.log.warn('service assertions disabled: direct (non-gateway) calls accepted');
 if (!adminAuth) app.log.warn('operator auth not configured: /v1/admin routes will return 401');
 if (!lease) app.log.warn('lease key not configured: entitlement resolve will return 503');
+if (!objectStore) app.log.warn('object storage not configured: agreement routes will return 503');
 if (!secrets) app.log.warn('field encryption not configured: onboarding will return 503');
 
 let closing = false;
@@ -79,6 +98,7 @@ async function shutdown(signal: string): Promise<void> {
   await app.close();
   await closeDatabases(dbs);
   redis?.disconnect();
+  objectStore?.destroy();
   process.exit(0);
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'));

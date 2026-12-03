@@ -43,6 +43,16 @@ export const configSchema = z
     PEER_SERVICES_JSON: z.string().min(2).optional(),
     /** Development/test only: allow webhook URLs on private hosts. Refused when deployed. */
     WEBHOOK_ALLOW_PRIVATE_TARGETS: bool.default(false),
+    // Object storage for agreement bytes (V4 §11). Absent endpoint → agreement routes return 503.
+    STORAGE_PROVIDER: z.enum(['s3_generic', 'oci_s3']).default('s3_generic'),
+    S3_ENDPOINT: z.url().optional(),
+    S3_REGION: z.string().min(2).default('us-east-1'),
+    S3_ACCESS_KEY: z.string().min(1).optional(),
+    S3_SECRET_KEY: z.string().min(1).optional(),
+    UMBRELLA_S3_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{2,62}$/)
+      .default('suntek-umbrella'),
     // Field encryption (see @suntek/crypto-kit LocalSecretProvider).
     SUNTEK_DATA_KEYS: z.string().min(1).optional(),
     SUNTEK_ACTIVE_DATA_KEY: z.string().min(1).optional(),

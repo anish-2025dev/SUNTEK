@@ -284,6 +284,9 @@ importers:
       '@suntek/key-signer':
         specifier: workspace:*
         version: link:../../packages/key-signer
+      '@suntek/object-store':
+        specifier: workspace:*
+        version: link:../../packages/object-store
       '@suntek/redis-kit':
         specifier: workspace:*
         version: link:../../packages/redis-kit

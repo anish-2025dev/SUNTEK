@@ -7,6 +7,7 @@ import { JwtVerifier, LocalEs256Signer, buildJwks } from '@suntek/key-signer';
 import { connectRedis, ReplayCache, type Redis } from '@suntek/redis-kit';
 import { ASSERTION_HEADER, AssertionVerifier, mintAssertion } from '@suntek/service-assertion';
 import {
+  createIdentity,
   createOrg,
   createProduct,
   createSubscription,
@@ -293,5 +294,68 @@ describe('internal entitlement resolve', () => {
     const jwks = res.json<{ keys: { kid: string; d?: string }[] }>();
     expect(jwks.keys.map((k) => k.kid)).toEqual(['lease-1']);
     expect(jwks.keys[0]?.d).toBeUndefined();
+  });
+});
+
+describe('lease gates: organization status and pending agreements (plan B5/B6)', () => {
+  async function claimsFor(orgId: string) {
+    const res = await resolve(opr.productKey, {
+      organizationId: orgId,
+      productKey: opr.productKey,
+    });
+    expect(res.statusCode).toBe(200);
+    return claimsOf(res.json<{ lease: string }>().lease, opr.productKey);
+  }
+
+  it('a suspended organization gets access none with org_active false', async () => {
+    const org = await createOrg(admin);
+    await createSubscription(admin, org.organizationId, opr, 'active');
+    expect(await claimsFor(org.organizationId)).toMatchObject({ access: 'full', org_active: true });
+    await admin.query(
+      `update umbrella.organizations set status = 'suspended' where organization_id = $1`,
+      [org.organizationId],
+    );
+    expect(await claimsFor(org.organizationId)).toMatchObject({
+      access: 'none',
+      org_active: false,
+      state: 'active',
+    });
+  });
+
+  it('a published, unaccepted agreement caps access at read until the org accepts it', async () => {
+    const org = await createOrg(admin);
+    await createSubscription(admin, org.organizationId, opr, 'active');
+    const creator = await createIdentity(admin);
+    const insert = (status: 'draft' | 'published', version: number) =>
+      admin.query<{ agreement_id: string }>(
+        `insert into umbrella.product_agreements (product_id, agreement_key, version, status, immutable_object_key, body_sha256, published_at, created_by)
+         values ($1, $2, $3, $4::umbrella.agreement_status, 'agreements/x', $5, $7::timestamptz, $6)
+         returning agreement_id`,
+        [
+          opr.productId,
+          `gate-${randomBytes(3).toString('hex')}`,
+          version,
+          status,
+          randomBytes(32),
+          creator,
+          status === 'published' ? new Date() : null,
+        ],
+      );
+    await insert('draft', 1); // drafts never gate access
+    expect(await claimsFor(org.organizationId)).toMatchObject({ agreement_pending: false });
+    const published = (await insert('published', 1)).rows[0]!.agreement_id;
+    expect(await claimsFor(org.organizationId)).toMatchObject({
+      access: 'read',
+      agreement_pending: true,
+    });
+    await admin.query(
+      `insert into umbrella.agreement_acceptances (organization_id, product_id, agreement_id, accepted_by, accepted_as, accepted_sha256)
+       values ($1, $2, $3, $4, 'owner', $5)`,
+      [org.organizationId, opr.productId, published, creator, randomBytes(32)],
+    );
+    expect(await claimsFor(org.organizationId)).toMatchObject({
+      access: 'full',
+      agreement_pending: false,
+    });
   });
 });

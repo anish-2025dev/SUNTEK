@@ -37,6 +37,73 @@ export const subscriptionLegalHoldChangedV1 = z
   .strict();
 export type SubscriptionLegalHoldChangedV1 = z.infer<typeof subscriptionLegalHoldChangedV1>;
 
+export const subscriptionMaintenanceChangedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    productId: z.uuid(),
+    productKey,
+    subscriptionId: z.uuid(),
+    maintenance: z.boolean(),
+    version,
+    changedAt: at,
+  })
+  .strict();
+export type SubscriptionMaintenanceChangedV1 = z.infer<typeof subscriptionMaintenanceChangedV1>;
+
+/** Organization suspend/reactivate (plan C5). Carries no product: every product's lease changes. */
+export const organizationStatusChangedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    fromStatus: z.enum(['pending', 'active', 'suspended', 'closed']),
+    toStatus: z.enum(['pending', 'active', 'suspended', 'closed']),
+    version,
+    changedAt: at,
+  })
+  .strict();
+export type OrganizationStatusChangedV1 = z.infer<typeof organizationStatusChangedV1>;
+
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const agreementKey = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/);
+
+/** A new agreement version is in force; every organization must accept it (plan B5). */
+export const agreementPublishedV1 = z
+  .object({
+    productId: z.uuid(),
+    productKey,
+    agreementId: z.uuid(),
+    agreementKey,
+    agreementVersion: z.number().int().positive(),
+    bodySha256: sha256Hex,
+    publishedAt: at,
+  })
+  .strict();
+export type AgreementPublishedV1 = z.infer<typeof agreementPublishedV1>;
+
+export const agreementAcceptedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    productId: z.uuid(),
+    productKey,
+    agreementId: z.uuid(),
+    agreementKey,
+    agreementVersion: z.number().int().positive(),
+    acceptedAt: at,
+  })
+  .strict();
+export type AgreementAcceptedV1 = z.infer<typeof agreementAcceptedV1>;
+
+export const productManifestActivatedV1 = z
+  .object({
+    productId: z.uuid(),
+    productKey,
+    manifestId: z.uuid(),
+    manifestSha256: sha256Hex,
+    version,
+    activatedAt: at,
+  })
+  .strict();
+export type ProductManifestActivatedV1 = z.infer<typeof productManifestActivatedV1>;
+
 export const organizationOnboardedV1 = z
   .object({
     organizationId: z.uuid(),
@@ -107,7 +174,12 @@ export type MembershipActivatedV1 = z.infer<typeof membershipActivatedV1>;
 export const EVENT_TYPES = {
   subscriptionStateChanged: 'subscription.state_changed.v1',
   subscriptionLegalHoldChanged: 'subscription.legal_hold_changed.v1',
+  subscriptionMaintenanceChanged: 'subscription.maintenance_changed.v1',
   organizationOnboarded: 'organization.onboarded.v1',
+  organizationStatusChanged: 'organization.status_changed.v1',
+  agreementPublished: 'agreement.published.v1',
+  agreementAccepted: 'agreement.accepted.v1',
+  productManifestActivated: 'product.manifest_activated.v1',
   productRegistered: 'product.registered.v1',
   productStatusChanged: 'product.status_changed.v1',
   sessionsRevoked: 'identity.sessions_revoked.v1',
@@ -121,6 +193,9 @@ export const EVENT_TYPES = {
 export const WEBHOOK_EVENT_TYPES = [
   EVENT_TYPES.subscriptionStateChanged,
   EVENT_TYPES.subscriptionLegalHoldChanged,
+  EVENT_TYPES.subscriptionMaintenanceChanged,
   EVENT_TYPES.productStatusChanged,
+  EVENT_TYPES.agreementPublished,
+  EVENT_TYPES.agreementAccepted,
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

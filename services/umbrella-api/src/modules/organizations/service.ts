@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
-import { AppError, EVENT_TYPES, organizationOnboardedV1, type Page } from '@suntek/contracts';
+import {
+  AppError,
+  EVENT_TYPES,
+  organizationOnboardedV1,
+  organizationStatusChangedV1,
+  sessionsRevokedV1,
+  type Page,
+} from '@suntek/contracts';
 import {
   encryptField,
   lookupHash,
@@ -20,7 +27,20 @@ import { parseCursor, toPage } from '../../http/pagination.js';
 import { listOrgSubscriptions } from '../subscriptions/repository.js';
 import { createSubscriptionsInTx, toSubscriptionDto } from '../subscriptions/service.js';
 import * as repo from './repository.js';
-import type { OnboardInput, OnboardResult, OrganizationDto } from './schemas.js';
+import type {
+  ChangeOrganizationStatusInput,
+  OnboardInput,
+  OnboardResult,
+  OrganizationDto,
+} from './schemas.js';
+
+/** Writes `revoked:sid:*` after commit (fast path; the outbox relay re-applies it at least once). */
+export interface RevocationSink {
+  revoke(sids: readonly string[]): Promise<void>;
+}
+
+/** `identity.sessions_revoked.v1` carries at most 1000 sids per event. */
+const REVOCATION_EVENT_CHUNK = 1000;
 
 export interface CommandContext {
   idempotencyKey: string;
@@ -46,6 +66,9 @@ function toOrganizationDto(r: repo.OrganizationRow): OrganizationDto {
     displayName: r.display_name,
     timezone: r.timezone,
     status: r.status,
+    version: Number(r.version),
+    statusReasonCode: r.status_reason_code,
+    statusChangedAt: r.status_changed_at ? r.status_changed_at.toISOString() : null,
     createdAt: r.created_at.toISOString(),
   };
 }
@@ -223,4 +246,117 @@ export async function getOrganization(db: Kysely<Database>, organizationId: stri
     customerDisplayName: org.customer_display_name,
     subscriptions: subs.map((s) => toSubscriptionDto(s, s.product_key)),
   };
+}
+
+/**
+ * Suspends or reactivates an organization (plan C5/B6). Suspension revokes every organization
+ * session in the same transaction (one indexed UPDATE; no network I/O), with durable
+ * `identity.sessions_revoked.v1` outbox records, so a crash after commit cannot leave a session
+ * alive. Reads, writes and sign-in are refused from the next request (leases carry `org_active`).
+ */
+export async function changeOrganizationStatus(
+  db: Kysely<Database>,
+  revocations: RevocationSink | undefined,
+  actor: AdminPrincipal,
+  organizationId: string,
+  input: ChangeOrganizationStatusInput,
+  ctx: CommandContext & { log?: { warn: (obj: object, msg: string) => void } },
+): Promise<IdempotentResult<OrganizationDto>> {
+  let revoked: string[] = [];
+  const result = await runIdempotent(
+    db,
+    {
+      organizationId,
+      scope: `admin:${actor.adminId}:organization.status`,
+      key: ctx.idempotencyKey,
+      fingerprint: requestFingerprint({ op: 'organization.status', organizationId, input }),
+    },
+    async (trx) => {
+      const current = await repo.lockOrganization(trx, organizationId);
+      if (!current) throw new AppError('NOT_FOUND', 'Organization not found');
+      if (Number(current.version) !== input.expectedVersion) {
+        throw new AppError('VERSION_CONFLICT', 'Organization was changed by someone else', {
+          details: { currentVersion: Number(current.version), currentStatus: current.status },
+        });
+      }
+      const allowed =
+        (current.status === 'active' && input.status === 'suspended') ||
+        (current.status === 'suspended' && input.status === 'active');
+      if (!allowed) {
+        throw new AppError('INVALID_TRANSITION', 'Organization status change is not allowed', {
+          details: { from: current.status, to: input.status },
+        });
+      }
+      const row = await repo.updateOrganizationStatus(
+        trx,
+        organizationId,
+        current.version,
+        input.status,
+        input.reasonCode,
+      );
+      if (!row) throw new AppError('VERSION_CONFLICT', 'Organization was changed by someone else');
+      if (input.status === 'suspended') {
+        revoked = await repo.revokeOrganizationSessions(trx, organizationId);
+        for (let i = 0; i < revoked.length; i += REVOCATION_EVENT_CHUNK) {
+          const sids = revoked.slice(i, i + REVOCATION_EVENT_CHUNK);
+          await appendOutbox(trx, {
+            aggregateType: 'organization_sessions',
+            aggregateId: organizationId,
+            aggregateVersion: `${row.version}${String(i / REVOCATION_EVENT_CHUNK).padStart(6, '0')}`,
+            eventType: EVENT_TYPES.sessionsRevoked,
+            payload: sessionsRevokedV1.parse({
+              sessionKind: 'customer',
+              sids,
+              reason: 'organization_suspended',
+              revokedAt: new Date().toISOString(),
+            }),
+          });
+        }
+      }
+      await appendAudit(trx, {
+        actorKind: 'platform_admin',
+        actorIdentityId: actor.identityId,
+        actionKey:
+          input.status === 'suspended' ? 'organization.suspended' : 'organization.reactivated',
+        targetType: 'organization',
+        targetId: organizationId,
+        organizationId,
+        productId: null,
+        requestId: ctx.requestId,
+        reasonCode: input.reasonCode,
+        metadata: {
+          from: current.status,
+          to: row.status,
+          version: Number(row.version),
+          revokedSessions: revoked.length,
+        },
+      });
+      await appendOutbox(trx, {
+        aggregateType: 'organization',
+        aggregateId: organizationId,
+        aggregateVersion: row.version,
+        eventType: EVENT_TYPES.organizationStatusChanged,
+        payload: organizationStatusChangedV1.parse({
+          organizationId,
+          fromStatus: current.status,
+          toStatus: row.status,
+          version: Number(row.version),
+          changedAt: (row.status_changed_at ?? new Date()).toISOString(),
+        }),
+      });
+      return { status: 200, body: toOrganizationDto(row) };
+    },
+  );
+  // After commit only: never hold the transaction across Valkey I/O (CLAUDE.md §3).
+  if (revoked.length > 0 && revocations) {
+    try {
+      await revocations.revoke(revoked);
+    } catch (err) {
+      ctx.log?.warn(
+        { err, count: revoked.length },
+        'direct revocation failed; relay will apply it',
+      );
+    }
+  }
+  return result;
 }

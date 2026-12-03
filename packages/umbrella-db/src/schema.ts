@@ -247,6 +247,8 @@ export interface ProductAgreementsTable {
   published_at: Timestamp | null;
   created_by: string;
   created_at: CreatedAt;
+  content_type: 'text/markdown' | 'application/pdf' | null;
+  title: string | null;
 }
 
 /** Append-only owner sign-offs. */

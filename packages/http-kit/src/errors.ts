@@ -48,6 +48,9 @@ export function registerErrorHandling(app: FastifyInstance): void {
         appError = new AppError('INTERNAL', 'Internal error');
       }
     }
+    if (appError.retryAfterSeconds !== undefined) {
+      void reply.header('retry-after', String(appError.retryAfterSeconds));
+    }
     return reply.status(appError.status).send(toErrorEnvelope(appError, req.id));
   });
 }

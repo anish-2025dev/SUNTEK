@@ -174,3 +174,4 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never re-send `$` as the XREAD id on every poll: pin it to the last concrete entry id once, or entries added between polls are silently skipped.
 - Never mix IPv4 and IPv6 subnets in one Node `BlockList` for SSRF checks: IPv4 queries also match IPv6 rules (e.g. `::ffff:0:0/96` blocks every IPv4); use one list per family.
 - Never verify lint/typecheck with stale `dist/` folders present: CI lints before building, so run gates after `rm -rf packages/*/dist` and give every tsconfig that imports workspace packages `customConditions: ["@suntek/source"]`.
+- Never lock a parent row `FOR UPDATE` in a transaction that already inserted a child referencing it (FK takes `FOR KEY SHARE`): the upgrade deadlocks concurrent callers; use `FOR NO KEY UPDATE` unless the key itself changes.

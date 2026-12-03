@@ -16,6 +16,7 @@
     "@suntek/db-migrate": "workspace:*",
     "@suntek/http-kit": "workspace:*",
     "@suntek/key-signer": "workspace:*",
+    "@suntek/object-store": "workspace:*",
     "@suntek/redis-kit": "workspace:*",
     "@suntek/service-assertion": "workspace:*",
     "@suntek/tenant-db": "workspace:*",

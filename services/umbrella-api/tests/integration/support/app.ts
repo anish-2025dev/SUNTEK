@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { LocalSecretProvider } from '@suntek/crypto-kit';
 import { JwtVerifier, LocalEs256Signer, buildJwks } from '@suntek/key-signer';
-import { buildApp } from '../../../src/app.js';
+import { buildApp, type AppDeps } from '../../../src/app.js';
 import type { TestDatabase } from '@suntek/umbrella-db/testing';
 
 export const ISSUER = 'https://identity.suntek.test';
@@ -32,7 +32,10 @@ export interface TestApp {
 export const newKey = () => `test_${randomBytes(12).toString('hex')}`;
 
 /** The real app, wired to the test database with the least-privilege control role. */
-export async function createTestApp(tdb: TestDatabase): Promise<TestApp> {
+export async function createTestApp(
+  tdb: TestDatabase,
+  extra: Pick<AppDeps, 'objectStore' | 'revocations'> = {},
+): Promise<TestApp> {
   const { signer } = await LocalEs256Signer.generate('test-kid-1');
   const verifier = new JwtVerifier(await buildJwks([signer]));
   const secrets = new LocalSecretProvider({ k1: randomBytes(32) }, 'k1', randomBytes(32));
@@ -43,6 +46,7 @@ export async function createTestApp(tdb: TestDatabase): Promise<TestApp> {
     dbs: { control, tenant },
     adminAuth: { verifier, issuer: ISSUER, audience: AUDIENCE },
     secrets,
+    ...extra,
   });
   await app.ready();
   return {

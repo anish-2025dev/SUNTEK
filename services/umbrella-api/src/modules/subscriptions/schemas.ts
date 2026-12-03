@@ -37,6 +37,16 @@ export const legalHoldBody = z
   .strict();
 export type LegalHoldInput = z.infer<typeof legalHoldBody>;
 
+/** Per-organization maintenance window (V4 §5): 503 MAINTENANCE_MODE without touching billing state. */
+export const maintenanceBody = z
+  .object({
+    enabled: z.boolean(),
+    expectedVersion: z.number().int().positive(),
+    reasonCode: z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/),
+  })
+  .strict();
+export type MaintenanceInput = z.infer<typeof maintenanceBody>;
+
 const ts = z.string().nullable();
 export const subscriptionSchema = z.object({
   subscriptionId: z.uuid(),

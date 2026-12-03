@@ -44,6 +44,8 @@ export const productSchema = z.object({
   lifecycleUrl: z.string().nullable(),
   defaultRetentionDays: z.number().int(),
   offlineLeaseMaxSeconds: z.number().int(),
+  /** Pinned UI manifest (first-party products), or `null` when none is active. */
+  activeManifestId: z.uuid().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

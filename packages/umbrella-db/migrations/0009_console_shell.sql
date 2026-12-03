@@ -32,6 +32,12 @@ alter table umbrella.products add constraint products_active_manifest_fk
   references umbrella.product_manifests (product_id, manifest_id) on delete restrict not valid;
 alter table umbrella.products validate constraint products_active_manifest_fk;
 
+-- Agreement metadata for the consoles (nullable: rows from earlier versions have none).
+alter table umbrella.product_agreements add column content_type text
+  check (content_type in ('text/markdown', 'application/pdf'));
+alter table umbrella.product_agreements add column title text
+  check (length(title) between 3 and 200);
+
 -- Keyset listing of agreements per product.
 create index product_agreements_list_idx
   on umbrella.product_agreements (product_id, created_at desc, agreement_id desc);

@@ -3,6 +3,7 @@ import {
   AppError,
   EVENT_TYPES,
   subscriptionLegalHoldChangedV1,
+  subscriptionMaintenanceChangedV1,
   subscriptionStateChangedV1,
   type Page,
 } from '@suntek/contracts';
@@ -20,6 +21,7 @@ import * as repo from './repository.js';
 import type {
   ChangeStateInput,
   LegalHoldInput,
+  MaintenanceInput,
   NewSubscriptionInput,
   StateChangeResult,
   SubscriptionDto,
@@ -405,6 +407,80 @@ export async function setLegalHold(
           productKey: params.productKey,
           subscriptionId: updated.subscription_id,
           legalHold: updated.legal_hold,
+          version: Number(updated.version),
+          changedAt: updated.changed_at.toISOString(),
+        }),
+      });
+      return { status: 200, body: toSubscriptionDto(updated, params.productKey) };
+    },
+  );
+}
+
+/** Starts or ends a per-organization maintenance window (version-checked, audited, published). */
+export async function setMaintenance(
+  db: Kysely<Database>,
+  actor: AdminPrincipal,
+  params: { orgId: string; productKey: string },
+  input: MaintenanceInput,
+  ctx: CommandContext,
+): Promise<IdempotentResult<SubscriptionDto>> {
+  if (!isUuid(params.orgId)) throw new AppError('NOT_FOUND', 'Subscription not found');
+  return runIdempotent(
+    db,
+    {
+      organizationId: params.orgId,
+      scope: `admin:${actor.adminId}:subscription.maintenance`,
+      key: ctx.idempotencyKey,
+      fingerprint: requestFingerprint({ op: 'subscription.maintenance', params, input }),
+    },
+    async (trx) => {
+      const sub = await repo.lockSubscription(trx, params.orgId, params.productKey);
+      if (!sub) throw new AppError('NOT_FOUND', 'Subscription not found');
+      if (Number(sub.version) !== input.expectedVersion) {
+        throw new AppError('VERSION_CONFLICT', 'Subscription was changed by someone else', {
+          details: { currentVersion: Number(sub.version), maintenanceMode: sub.maintenance_mode },
+        });
+      }
+      if (sub.maintenance_mode === input.enabled) {
+        throw new AppError(
+          'CONFLICT',
+          input.enabled ? 'Maintenance is already on' : 'Maintenance is not on',
+        );
+      }
+      if (sub.state === 'archived_deleted' || sub.state === 'deactivated') {
+        throw new AppError('INVALID_TRANSITION', 'Subscription is no longer in service');
+      }
+      const updated = await repo.updateSubscription(trx, sub.subscription_id, sub.version, {
+        maintenance_mode: input.enabled,
+        changed_by: actor.identityId,
+      });
+      if (!updated)
+        throw new AppError('VERSION_CONFLICT', 'Subscription was changed by someone else');
+      await appendAudit(trx, {
+        actorKind: 'platform_admin',
+        actorIdentityId: actor.identityId,
+        actionKey: input.enabled
+          ? 'subscription.maintenance_started'
+          : 'subscription.maintenance_ended',
+        targetType: 'subscription',
+        targetId: updated.subscription_id,
+        organizationId: updated.organization_id,
+        productId: updated.product_id,
+        requestId: ctx.requestId,
+        reasonCode: input.reasonCode,
+        metadata: { version: Number(updated.version) },
+      });
+      await appendOutbox(trx, {
+        aggregateType: 'subscription',
+        aggregateId: updated.subscription_id,
+        aggregateVersion: updated.version,
+        eventType: EVENT_TYPES.subscriptionMaintenanceChanged,
+        payload: subscriptionMaintenanceChangedV1.parse({
+          organizationId: updated.organization_id,
+          productId: updated.product_id,
+          productKey: params.productKey,
+          subscriptionId: updated.subscription_id,
+          maintenance: updated.maintenance_mode,
           version: Number(updated.version),
           changedAt: updated.changed_at.toISOString(),
         }),
