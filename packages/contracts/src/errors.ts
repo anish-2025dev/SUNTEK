@@ -23,6 +23,7 @@ export const ERROR_CODES = {
   MAINTENANCE_MODE: { status: 503, retryable: true },
   ENTITLEMENT_UNAVAILABLE: { status: 503, retryable: true },
   DEPENDENCY_UNAVAILABLE: { status: 503, retryable: true },
+  UPSTREAM_TIMEOUT: { status: 504, retryable: true },
 } as const satisfies Record<string, { status: number; retryable: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

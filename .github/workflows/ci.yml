@@ -137,14 +137,14 @@ jobs:
         run: trivy fs --quiet --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --skip-dirs node_modules .
       - name: Build images and Trivy container scan
         run: |
-          for svc in umbrella-api identity-api; do
+          for svc in umbrella-api identity-api gateway-bff; do
             docker build -f services/$svc/Dockerfile -t suntek/$svc:ci .
             trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 suntek/$svc:ci
           done
       - name: SBOM (CycloneDX)
         run: |
           trivy fs --quiet --format cyclonedx --output sbom-repo.cdx.json --skip-dirs node_modules .
-          for svc in umbrella-api identity-api; do
+          for svc in umbrella-api identity-api gateway-bff; do
             trivy image --quiet --format cyclonedx --output sbom-$svc.cdx.json suntek/$svc:ci
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -165,31 +165,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci/stack-env.sh
-      - name: Boot the full stack (databases, cache, storage, umbrella-api and identity-api containers)
+      - name: Boot the full stack (databases, cache, storage, umbrella-api, identity-api, gateway-bff)
         run: |
           $COMPOSE up -d --wait
           pnpm db:bootstrap && pnpm db:migrate
-          docker build -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:e2e .
-          docker run -d --name umbrella-api --network host \
-            -e APP_ENV=test -e PORT=4100 -e LOG_LEVEL=info \
-            -e UMBRELLA_DB_URL -e UMBRELLA_TENANT_DB_URL \
-            suntek/umbrella-api:e2e
-          docker build -f services/identity-api/Dockerfile -t suntek/identity-api:e2e .
-          docker run -d --name identity-api --network host \
-            -e APP_ENV=test -e PORT=4200 -e LOG_LEVEL=info \
-            -e IDENTITY_DB_URL -e IDENTITY_REDIS_URL -e IDENTITY_ISSUER=http://127.0.0.1:4200 \
-            -e IDENTITY_SIGNING_KEY_PEM -e IDENTITY_SIGNING_KID \
-            -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
-            -e ALLOWED_ORIGINS=http://127.0.0.1:4300 -e COOKIE_SECURE=false \
-            suntek/identity-api:e2e
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/ready && break; sleep 1; done
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4200/health/ready && break; sleep 1; done
+          for svc in umbrella-api identity-api gateway-bff; do
+            docker build -f services/$svc/Dockerfile -t suntek/$svc:e2e .
+          done
+          scripts/ci/e2e-boot.sh e2e
       - name: Playwright acceptance suite
         run: pnpm exec playwright test --config e2e/playwright.config.ts
       - if: failure()
         run: |
-          docker logs umbrella-api 2>&1 | tail -200
-          docker logs identity-api 2>&1 | tail -200
+          for svc in umbrella-api identity-api gateway-bff; do docker logs $svc 2>&1 | tail -200; done
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -244,6 +232,17 @@ jobs:
             -H 'content-type: application/json' -H 'x-requested-with: suntek-web' \
             -d '{"email":"nobody@example.test","password":"not-a-real-password"}')
           [ "$code" = 401 ] || { docker logs id-smoke; exit 1; }
+      - name: Native ${{ matrix.platform }} gateway-bff image + smoke test
+        run: |
+          docker build --platform ${{ matrix.platform }} -f services/gateway-bff/Dockerfile -t suntek/gateway-bff:arch .
+          docker run -d --name gw-smoke --network host \
+            -e PORT=4300 -e GATEWAY_REDIS_URL -e IDENTITY_ISSUER=http://127.0.0.1:4200 \
+            -e IDENTITY_JWKS_URL=http://127.0.0.1:4200/.well-known/jwks.json \
+            -e IDENTITY_UPSTREAM_URL=http://127.0.0.1:4200 -e UMBRELLA_UPSTREAM_URL=http://127.0.0.1:4100 \
+            -e GATEWAY_ISSUER=http://127.0.0.1:4300 -e GATEWAY_ASSERTION_KEY_PEM -e GATEWAY_ASSERTION_KID \
+            suntek/gateway-bff:arch
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4300/health/ready && exit 0; sleep 1; done
+          docker logs gw-smoke; exit 1
       - name: Backup (pg_dump + age) -> restore verification drill
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq age

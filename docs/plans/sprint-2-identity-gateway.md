@@ -99,3 +99,46 @@ All changes are additive: new services, new tables and new nullable columns. Rol
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D17 | The gateway also enforces the `revoked:sid` check for console tokens, while umbrella-api keeps its own DB session check (defence in depth)                                                                                                                        |
 | D18 | mTLS between the gateway and downstream services is a deployment concern (Caddy/OCI certificates, Sprint 7). In Sprint 2 the signed assertion is enforced, and the mTLS client identity is checked when a trusted proxy header from the TLS terminator is present |
+
+## 7. Progress log
+
+| Date       | Step                                                                                                                                                                    | Status |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 2026-12-03 | Packages: redis-kit, crypto-kit TOTP/PKCE, service-assertion, auth-client; migration 0007; `@suntek/umbrella-db` extraction                                             | done   |
+| 2026-12-03 | identity-api (I1–I12) with 52 integration + 9 unit tests, Dockerfile (glibc), OpenAPI, CI wiring (commit `45b8e19`)                                                     | done   |
+| 2026-12-03 | Defects found by tests and fixed: `/oauth2/authorize` skipped the MFA rule; code exchange skipped org status; duplicated Set-Cookie headers; CI db suite path was empty | done   |
+| 2026-12-03 | gateway-bff (G1, G2) + umbrella-api assertion verification (`SERVICE_ASSERTION_MODE`), ADR 0009, 11+5 gateway tests, 8 assertion tests                                  | done   |
+| 2026-12-03 | Playwright E2E through real containers: operator login → MFA → console call → refresh → logout → gate 5; `scripts/ci/e2e-boot.sh` shared by CI and local runs           | done   |
+| next       | PR into `dev`, watch CI, squash-merge when all 7 gates are green; then Sprint 3 plan                                                                                    | todo   |
+
+## 8. gateway-bff design (G1, G2) — decided before coding
+
+- **Service:** `services/gateway-bff`, port 4300, one public origin for browsers. No database. Valkey as
+  the `gateway` ACL user (read `revoked:*`, own `rl:gateway:*`).
+- **Route table** (prefix → upstream, token audience, assertion audience); extended per sprint:
+  - `/v1/identity/`, `/oauth2/`, `/.well-known/` → identity-api, **passthrough** (identity-api is the
+    authority; it sets the `__Host-` cookies; the gateway only strips identity headers).
+  - `/v1/admin/` → umbrella-api; console token (`aud umbrella-console`, claims `sid`, `adm`).
+  - Org-scoped shell routes (`aud umbrella-shell`, `org_id`, `membership_version`) are added with the
+    Sprint 4 shell; the table supports them now and is tested with a stub upstream.
+- **Per protected request:** Bearer → ES256 verify against identity's remote JWKS (cached, 2 s fetch
+  timeout, 30 s cooldown on unknown `kid`) → `revoked:sid` check (**Valkey error → 503**) → CSRF on
+  unsafe methods (`X-Requested-With: suntek-web` + Origin allow-list) → strip client `X-Auth-*`,
+  `X-Service-Assertion`, `X-Forwarded-*` → mint `X-Service-Assertion` (ES256, 30 s, `aud`, `jti`,
+  `htm`, `htu` = forwarded path+query, `bsh` = SHA-256 of the exact forwarded bytes, `sid`,
+  `org_id`, `membership_version`, `adm`) → forward with the original bearer.
+- **Raw bytes:** the gateway never re-serialises bodies (buffer parser, 1 MiB limit), so the hash
+  matches what the upstream receives.
+- **Bounded upstream calls:** `fetch` with a 10 s timeout, no redirects followed, hop-by-hop
+  headers dropped, a per-upstream circuit breaker (5 consecutive network/timeout failures → open for
+  10 s → 503 `UPSTREAM_UNAVAILABLE`, half-open probe). No retries of non-idempotent requests.
+- **Downstream (umbrella-api):** `SERVICE_ASSERTION_MODE=required` (mandatory in deployed envs):
+  every non-health route needs a valid assertion (gateway JWKS from config, issuer pinned,
+  `jti` single use in Valkey `jti:umbrella:*`, fails closed with 503 if Valkey is down); the JSON
+  parser keeps the raw bytes for the body hash; the assertion `sid` must equal the bearer's `sid`.
+  The existing DB session check stays (D17).
+- **Tests:** stub upstream (Fastify) recording headers/bodies; real Valkey; identity tokens from a
+  local signer. Cases: missing/expired/wrong-aud/alg-none tokens, revoked sid → 401 on the next
+  request (gate 5), Valkey down → 503, forged `X-Auth-*`/`X-Service-Assertion` stripped, assertion
+  claims and body hash match, CSRF negatives, upstream timeout → 504 and breaker → 503, passthrough
+  keeps Set-Cookie. umbrella-api: missing/replayed/tampered-body/wrong-path assertions rejected.

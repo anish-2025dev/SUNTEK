@@ -1,0 +1,21 @@
+{
+  "name": "@suntek/gateway-bff",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@suntek/source src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@suntek/contracts": "workspace:*",
+    "@suntek/http-kit": "workspace:*",
+    "@suntek/key-signer": "workspace:*",
+    "@suntek/redis-kit": "workspace:*",
+    "@suntek/service-assertion": "workspace:*",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  }
+}

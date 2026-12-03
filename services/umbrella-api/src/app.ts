@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { createServiceApp } from '@suntek/http-kit';
+import { captureRawBody, createServiceApp } from '@suntek/http-kit';
+import type { AssertionVerifier } from '@suntek/service-assertion';
 import type { AppConfig } from './config.js';
 import type { Databases } from './db/database.js';
 import type { ISecretProvider } from '@suntek/crypto-kit';
 import { createAdminGuard, type AdminAuthOptions } from './http/admin-auth.js';
+import { requireServiceAssertions } from './http/service-assertion.js';
 import { auditRoutes } from './modules/audit/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { organizationRoutes } from './modules/organizations/routes.js';
@@ -17,6 +19,11 @@ export interface AppDeps {
   adminAuth?: AdminAuthOptions | undefined;
   /** Field encryption keys. Absent → PII-writing routes fail closed with 503. */
   secrets?: ISecretProvider | undefined;
+  /**
+   * Gateway assertion verification (V4 §8). Present → every non-health route requires a valid,
+   * single-use assertion (`SERVICE_ASSERTION_MODE=required`, mandatory when deployed).
+   */
+  serviceAssertions?: AssertionVerifier | undefined;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -36,6 +43,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   });
   app.decorateRequest('admin', null);
+  captureRawBody(app);
+  if (deps.serviceAssertions) requireServiceAssertions(app, deps.serviceAssertions);
 
   await app.register(healthRoutes(deps.dbs));
   const adminDeps = {
@@ -48,7 +57,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(auditRoutes(adminDeps));
 
   if (deps.config.APP_ENV !== 'production') {
-    app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
+    app.get('/openapi.json', { config: { serviceAssertion: false }, schema: { hide: true } }, () =>
+      app.swagger(),
+    );
   }
   return app;
 }

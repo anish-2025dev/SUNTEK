@@ -16,6 +16,8 @@
     "@suntek/db-migrate": "workspace:*",
     "@suntek/http-kit": "workspace:*",
     "@suntek/key-signer": "workspace:*",
+    "@suntek/redis-kit": "workspace:*",
+    "@suntek/service-assertion": "workspace:*",
     "@suntek/tenant-db": "workspace:*",
     "@suntek/umbrella-db": "workspace:*",
     "fastify": "^5.12.8",

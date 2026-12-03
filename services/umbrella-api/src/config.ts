@@ -21,6 +21,13 @@ export const configSchema = z
     IDENTITY_ISSUER: z.url().optional(),
     CONSOLE_AUDIENCE: z.string().min(3).default('umbrella-console'),
     IDENTITY_JWKS_JSON: z.string().min(2).optional(),
+    // Gateway → downstream trust (V4 §8). `required` in every deployed environment.
+    SERVICE_ASSERTION_MODE: z.enum(['off', 'required']).default('off'),
+    GATEWAY_ISSUER: z.url().optional(),
+    /** Public JWKS of the gateway's assertion keys (JSON), overlapping kids during rotation. */
+    GATEWAY_JWKS_JSON: z.string().min(2).optional(),
+    /** Valkey as the `umbrella` ACL user: single-use assertion `jti`s (`jti:umbrella:*`). */
+    UMBRELLA_REDIS_URL: z.string().startsWith('redis').optional(),
     // Field encryption (see @suntek/crypto-kit LocalSecretProvider).
     SUNTEK_DATA_KEYS: z.string().min(1).optional(),
     SUNTEK_ACTIVE_DATA_KEY: z.string().min(1).optional(),
@@ -36,6 +43,19 @@ export const configSchema = z
         'SUNTEK_ACTIVE_DATA_KEY',
         'SUNTEK_LOOKUP_KEY',
       ] as const) {
+        if (c[key] === undefined)
+          ctx.addIssue({ code: 'custom', path: [key], message: 'required' });
+      }
+      if (c.SERVICE_ASSERTION_MODE !== 'required') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SERVICE_ASSERTION_MODE'],
+          message: 'must be required',
+        });
+      }
+    }
+    if (c.SERVICE_ASSERTION_MODE === 'required') {
+      for (const key of ['GATEWAY_ISSUER', 'GATEWAY_JWKS_JSON', 'UMBRELLA_REDIS_URL'] as const) {
         if (c[key] === undefined)
           ctx.addIssue({ code: 'custom', path: [key], message: 'required' });
       }
