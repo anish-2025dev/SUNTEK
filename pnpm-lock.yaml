@@ -67,6 +67,18 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/entitlement-guard:
+    dependencies:
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@suntek/key-signer':
+        specifier: workspace:*
+        version: link:../key-signer
+      '@suntek/service-assertion':
+        specifier: workspace:*
+        version: link:../service-assertion
+
   packages/http-kit:
     dependencies:
       '@fastify/swagger':
@@ -282,6 +294,10 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@suntek/entitlement-guard':
+        specifier: workspace:*
+        version: link:../../packages/entitlement-guard
 
 packages:
 

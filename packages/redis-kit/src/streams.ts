@@ -87,7 +87,7 @@ export class StreamConsumer {
    */
   async poll(handler: (entry: StreamEntry) => Promise<void>): Promise<number> {
     const { redis, stream, group, consumer } = this.options;
-    const claimed = (await redis.xautoclaim(
+    const claimed = await redis.xautoclaim(
       stream,
       group,
       consumer,
@@ -95,7 +95,7 @@ export class StreamConsumer {
       this.claimCursor,
       'COUNT',
       this.batchSize,
-    ));
+    );
     this.claimCursor = typeof claimed[0] === 'string' ? claimed[0] : '0-0';
     let entries = toEntries(claimed[1]);
     if (entries.length === 0) {
@@ -125,5 +125,45 @@ export class StreamConsumer {
       handled += 1;
     }
     return handled;
+  }
+}
+
+/**
+ * Broadcast reader (plain XREAD, no group): every replica sees every entry from the moment it starts.
+ * Used for cache invalidation, where each process must drop its own L1 entries.
+ */
+export class StreamTail {
+  private lastId = '$';
+
+  constructor(
+    private readonly redis: Redis,
+    private readonly stream: string,
+    private readonly options: { batchSize?: number; blockMs?: number } = {},
+  ) {}
+
+  async poll(handler: (entry: StreamEntry) => void): Promise<number> {
+    if (this.lastId === '$') {
+      // Pin "$" to a concrete id once: re-sending "$" would skip entries added between polls.
+      const last = (await this.redis.xrevrange(this.stream, '+', '-', 'COUNT', 1)) as [
+        string,
+        unknown,
+      ][];
+      this.lastId = last[0]?.[0] ?? '0-0';
+    }
+    const read = (await this.redis.xread(
+      'COUNT',
+      this.options.batchSize ?? 100,
+      'BLOCK',
+      this.options.blockMs ?? 2_000,
+      'STREAMS',
+      this.stream,
+      this.lastId,
+    )) as [string, unknown][] | null;
+    const entries = read ? toEntries(read[0]?.[1]) : [];
+    for (const entry of entries) {
+      this.lastId = entry.id;
+      handler(entry);
+    }
+    return entries.length;
   }
 }

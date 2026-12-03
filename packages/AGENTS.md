@@ -6,5 +6,6 @@
 - Every exported function has unit tests; security-sensitive code (signing, encryption, tenant context)
   also has negative tests.
 - Packages: `contracts` (error envelope, codes, events, redaction), `key-signer` (`ISigner`, ES256),
-  `crypto-kit` (`ISecretProvider`, envelope encryption, lookup hashes), `tenant-db` (bounded pools,
+  `crypto-kit` (`ISecretProvider`, envelope encryption, lookup hashes), `entitlement-guard` (R-5
+  entitlement decisions, leases, invalidation), `tenant-db` (bounded pools,
   `withTenant`), `db-migrate` (forward-only SQL migrations).
