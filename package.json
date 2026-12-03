@@ -15,8 +15,8 @@
     "deps:check": "depcruise apps services products packages --config .dependency-cruiser.cjs",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "db:bootstrap": "pnpm --filter @suntek/umbrella-api run db:bootstrap",
-    "db:migrate": "pnpm --filter @suntek/umbrella-api run db:migrate",
+    "db:bootstrap": "pnpm --filter @suntek/umbrella-db run db:bootstrap",
+    "db:migrate": "pnpm --filter @suntek/umbrella-db run db:migrate",
     "dev": "pnpm --filter @suntek/umbrella-api run dev"
   },
   "devDependencies": {

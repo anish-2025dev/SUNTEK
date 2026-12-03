@@ -2,7 +2,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTenant } from '@suntek/tenant-db';
-import { createTestDatabase, type TestDatabase } from '../support/database.js';
+import { createTestDatabase, type TestDatabase } from '@suntek/umbrella-db/testing';
 import {
   createIdentity,
   createMembership,
@@ -11,7 +11,7 @@ import {
   createPublishedAgreement,
   seedEveryTenantTable,
   type OrgFixture,
-} from '../support/fixtures.js';
+} from '@suntek/umbrella-db/testing';
 
 const TENANT_TABLES = [
   'organizations',

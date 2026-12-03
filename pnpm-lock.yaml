@@ -121,6 +121,24 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/umbrella-db:
+    dependencies:
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@suntek/db-migrate':
+        specifier: workspace:*
+        version: link:../db-migrate
+      '@suntek/tenant-db':
+        specifier: workspace:*
+        version: link:../tenant-db
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+
   services/umbrella-api:
     dependencies:
       '@suntek/contracts':
@@ -141,6 +159,9 @@ importers:
       '@suntek/tenant-db':
         specifier: workspace:*
         version: link:../../packages/tenant-db
+      '@suntek/umbrella-db':
+        specifier: workspace:*
+        version: link:../../packages/umbrella-db
       fastify:
         specifier: ^5.12.8
         version: 5.12.8

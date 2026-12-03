@@ -2,7 +2,7 @@ import type { Kysely } from 'kysely';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { pageQuerySchema } from '@suntek/contracts';
-import type { Database } from '../../db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 import { ADMIN_ROLES, ADMIN_SECURITY, principal, type AdminGuard } from '../../http/admin-auth.js';
 import { idempotencyHeaders, idempotencyKeyFrom, markReplay } from '../../http/idempotency.js';
 import {

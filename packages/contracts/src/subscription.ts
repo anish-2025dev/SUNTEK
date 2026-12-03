@@ -24,6 +24,7 @@ export const ACTOR_KINDS = [
   'platform_admin',
   'billing_webhook',
   'scheduler',
+  'member',
   'system',
   'support',
 ] as const;

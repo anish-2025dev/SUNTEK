@@ -5,8 +5,8 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '@suntek/db-migrate';
 import { withTenant } from '@suntek/tenant-db';
-import { UMBRELLA_RUNTIME_ROLES } from '../../../src/db/bootstrap.js';
-import { MIGRATIONS_DIR, createTestDatabase, type TestDatabase } from '../support/database.js';
+import { UMBRELLA_RUNTIME_ROLES } from '@suntek/umbrella-db';
+import { MIGRATIONS_DIR, createTestDatabase, type TestDatabase } from '@suntek/umbrella-db/testing';
 
 let t: TestDatabase;
 

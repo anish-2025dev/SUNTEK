@@ -1,7 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type { ActorKind, ReasonCategory, SubscriptionState } from '@suntek/contracts';
 
-/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0006. */
+/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0007. */
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type BigintString = ColumnType<
@@ -24,6 +24,148 @@ export interface PlatformAdminsTable {
   admin_role: 'super_admin' | 'billing_ops' | 'support_ops' | 'auditor';
   mfa_secret_ciphertext: Buffer;
   status: Generated<'active' | 'suspended' | 'disabled'>;
+  created_at: CreatedAt;
+  mfa_last_used_step: BigintString | null;
+}
+
+export interface IdentitiesTable {
+  identity_id: Generated<string>;
+  issuer_subject: string;
+  email_ciphertext: Buffer | null;
+  email_lookup_hash: Buffer | null;
+  email_verified_at: Timestamp | null;
+  phone_ciphertext: Buffer | null;
+  phone_lookup_hash: Buffer | null;
+  phone_verified_at: Timestamp | null;
+  display_name_ciphertext: Buffer | null;
+  password_hash: string | null;
+  failed_login_count: Generated<number>;
+  locked_until: Timestamp | null;
+  status: Generated<'active' | 'locked' | 'disabled'>;
+  mfa_level: Generated<number>;
+  created_at: CreatedAt;
+}
+
+export interface SessionsTable {
+  sid: Generated<string>;
+  identity_id: string;
+  organization_id: string | null;
+  membership_id: string | null;
+  token_family_id: string;
+  refresh_token_hash: Buffer | null;
+  rotated_at: Timestamp | null;
+  created_at: CreatedAt;
+  expires_at: Timestamp;
+  revoked_at: Timestamp | null;
+  revoke_reason: string | null;
+  last_seen_at: Timestamp | null;
+  ip_hash: Buffer | null;
+  user_agent_hash: Buffer | null;
+  mfa_verified_at: Timestamp | null;
+  parent_sid: string | null;
+  client_id: string | null;
+}
+
+export interface OtpChallengesTable {
+  challenge_id: Generated<string>;
+  identity_id: string | null;
+  destination_lookup_hash: Buffer;
+  code_hash: Buffer;
+  purpose: 'login' | 'step_up' | 'phone_verify' | 'recovery';
+  attempts: Generated<number>;
+  max_attempts: Generated<number>;
+  expires_at: Timestamp;
+  consumed_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
+export interface OauthClientsTable {
+  oauth_client_pk: Generated<string>;
+  client_id: string;
+  product_id: string | null;
+  client_kind: 'console' | 'shell' | 'product';
+  client_type: 'public' | 'confidential';
+  redirect_uris: string[];
+  allowed_scopes: string[];
+  allowed_audiences: string[];
+  pkce_required: Generated<boolean>;
+  client_secret_hash: string | null;
+  jwks_uri: string | null;
+  is_active: Generated<boolean>;
+  created_at: CreatedAt;
+}
+
+export interface TotpFactorsTable {
+  identity_id: string;
+  secret_ciphertext: Buffer;
+  confirmed_at: Timestamp | null;
+  last_used_step: BigintString | null;
+  created_at: CreatedAt;
+}
+
+export interface RecoveryCodesTable {
+  recovery_code_id: Generated<string>;
+  identity_id: string;
+  code_hash: Buffer;
+  used_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
+export interface MfaChallengesTable {
+  challenge_id: Generated<string>;
+  identity_id: string;
+  admin_id: string | null;
+  purpose: 'operator_login' | 'customer_login' | 'enroll_required';
+  attempts: Generated<number>;
+  expires_at: Timestamp;
+  consumed_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
+export type SessionKind = 'customer' | 'operator';
+
+export interface RefreshRotationsTable {
+  rotation_id: Generated<string>;
+  session_kind: SessionKind;
+  sid: string;
+  token_family_id: string;
+  old_hash: Buffer;
+  client_op_id: string;
+  successor_ciphertext: Buffer;
+  created_at: CreatedAt;
+}
+
+export interface ConsumedRefreshTokensTable {
+  token_hash: Buffer;
+  session_kind: SessionKind;
+  sid: string;
+  token_family_id: string;
+  consumed_at: CreatedAt;
+}
+
+export interface AuthorizationCodesTable {
+  code_hash: Buffer;
+  client_id: string;
+  identity_id: string;
+  parent_sid: string;
+  organization_id: string | null;
+  redirect_uri: string;
+  code_challenge: string;
+  nonce: string | null;
+  scope: string;
+  expires_at: Timestamp;
+  consumed_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
+export interface OrganizationMembershipsTable {
+  membership_id: Generated<string>;
+  organization_id: string;
+  identity_id: string;
+  status: Generated<'invited' | 'active' | 'suspended' | 'removed'>;
+  is_owner: Generated<boolean>;
+  is_primary_billing: Generated<boolean>;
+  membership_version: ColumnType<string, string | number | undefined, string | number>;
   created_at: CreatedAt;
 }
 
@@ -97,6 +239,7 @@ export interface CustomersTable {
   billing_country: Generated<string>;
   status: Generated<'pending' | 'active' | 'suspended' | 'closed'>;
   created_at: CreatedAt;
+  login_code: string | null;
 }
 
 export interface LegalEntitiesTable {
@@ -252,6 +395,17 @@ export interface Database {
   'public.schema_migrations': SchemaMigrationsTable;
   'identity.platform_admins': PlatformAdminsTable;
   'identity.platform_admin_sessions': PlatformAdminSessionsTable;
+  'identity.identities': IdentitiesTable;
+  'identity.sessions': SessionsTable;
+  'identity.otp_challenges': OtpChallengesTable;
+  'identity.oauth_clients': OauthClientsTable;
+  'identity.totp_factors': TotpFactorsTable;
+  'identity.recovery_codes': RecoveryCodesTable;
+  'identity.mfa_challenges': MfaChallengesTable;
+  'identity.refresh_rotations': RefreshRotationsTable;
+  'identity.consumed_refresh_tokens': ConsumedRefreshTokensTable;
+  'identity.authorization_codes': AuthorizationCodesTable;
+  'umbrella.organization_memberships': OrganizationMembershipsTable;
   'umbrella.products': ProductsTable;
   'umbrella.product_plans': ProductPlansTable;
   'umbrella.telemetry_metric_catalog': TelemetryMetricCatalogTable;

@@ -1,0 +1,35 @@
+{
+  "name": "@suntek/umbrella-db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@suntek/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@suntek/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:bootstrap": "tsx --conditions=@suntek/source src/bootstrap-cli.ts",
+    "db:migrate": "tsx --conditions=@suntek/source src/migrate-cli.ts"
+  },
+  "dependencies": {
+    "@suntek/contracts": "workspace:*",
+    "@suntek/db-migrate": "workspace:*",
+    "@suntek/tenant-db": "workspace:*",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  }
+}

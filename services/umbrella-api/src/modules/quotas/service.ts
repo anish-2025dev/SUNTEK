@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import { AppError } from '@suntek/contracts';
-import type { Database } from '../../db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 import * as repo from './repository.js';
 
 const QUOTA_KEY = /^[a-z][a-z0-9_]{1,63}$/;

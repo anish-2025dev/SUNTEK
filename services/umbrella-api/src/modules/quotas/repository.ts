@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { SubscriptionState } from '@suntek/contracts';
-import type { Database } from '../../db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 
 export async function findQuotaContext(
   db: Kysely<Database>,

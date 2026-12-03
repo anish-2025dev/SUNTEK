@@ -1,11 +1,5 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { migrate } from '@suntek/db-migrate';
-
-export const MIGRATIONS_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../migrations',
-);
+import { MIGRATIONS_DIR } from './paths.js';
 
 const url = process.env.UMBRELLA_MIGRATE_DB_URL;
 if (!url) {

@@ -2,7 +2,7 @@ import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import { createDb, createPool } from '@suntek/tenant-db';
 import type { AppConfig } from '../config.js';
-import type { Database } from './schema.js';
+import type { Database } from '@suntek/umbrella-db';
 
 /** One bounded pool per database role (V4 §7 role separation). */
 export interface Databases {

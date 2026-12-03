@@ -2614,6 +2614,7 @@
                               "platform_admin",
                               "billing_webhook",
                               "scheduler",
+                              "member",
                               "system",
                               "support"
                             ]
@@ -2763,6 +2764,7 @@
                               "platform_admin",
                               "billing_webhook",
                               "scheduler",
+                              "member",
                               "system",
                               "support"
                             ]

@@ -4,7 +4,7 @@ import pg from 'pg';
 import { z } from 'zod';
 import { AppError } from '@suntek/contracts';
 import { constantTimeEqual, sha256 } from '@suntek/crypto-kit';
-import type { Database } from '../db/schema.js';
+import type { Database } from '@suntek/umbrella-db';
 
 const KEY = /^[A-Za-z0-9_-]{16,128}$/;
 const DEFAULT_TTL_HOURS = 24;

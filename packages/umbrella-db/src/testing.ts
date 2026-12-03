@@ -1,17 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migrate } from '@suntek/db-migrate';
 import { createDb, createPool } from '@suntek/tenant-db';
 import type { Kysely } from 'kysely';
-import { bootstrapUmbrellaDatabase, type UmbrellaRuntimeRole } from '../../../src/db/bootstrap.js';
-import type { Database } from '../../../src/db/schema.js';
+import { bootstrapUmbrellaDatabase, type UmbrellaRuntimeRole } from './bootstrap.js';
+import type { Database } from './schema.js';
 
-export const MIGRATIONS_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../../migrations',
-);
+import { MIGRATIONS_DIR } from './paths.js';
+export { MIGRATIONS_DIR };
 
 /** Admin URL of an ephemeral PostgreSQL 18 (docker compose locally, service container in CI). */
 export const ADMIN_URL =
@@ -88,3 +84,4 @@ export async function createTestDatabase(
     },
   };
 }
+export * from './fixtures.js';

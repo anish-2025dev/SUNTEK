@@ -5,6 +5,12 @@ import type pg from 'pg';
 const h32 = (s: string) => createHash('sha256').update(s).digest();
 const slug = (p: string) => `${p}-${randomBytes(4).toString('hex')}`;
 
+function first<T>(rows: readonly T[]): T {
+  const row = rows[0];
+  if (row === undefined) throw new Error('fixture insert returned no row');
+  return row;
+}
+
 export interface OrgFixture {
   customerId: string;
   legalEntityId: string;
@@ -17,7 +23,7 @@ export async function createIdentity(admin: pg.Client): Promise<string> {
     `insert into identity.identities (issuer_subject) values ($1) returning identity_id`,
     [randomBytes(16).toString('hex')],
   );
-  return rows[0]!.identity_id;
+  return first(rows).identity_id;
 }
 
 export async function createPlatformAdmin(
@@ -29,18 +35,18 @@ export async function createPlatformAdmin(
     `insert into identity.identities (issuer_subject, mfa_level) values ($1, 2) returning identity_id`,
     [issuerSubject],
   );
-  const identityId = id.rows[0]!.identity_id;
+  const identityId = first(id.rows).identity_id;
   const a = await admin.query<{ admin_id: string }>(
     `insert into identity.platform_admins (identity_id, admin_role, mfa_secret_ciphertext) values ($1, $2, $3) returning admin_id`,
     [identityId, role, randomBytes(32)],
   );
-  const adminId = a.rows[0]!.admin_id;
+  const adminId = first(a.rows).admin_id;
   const s = await admin.query<{ sid: string }>(
     `insert into identity.platform_admin_sessions (admin_id, token_family_id, mfa_verified_at, expires_at)
      values ($1, $2, now(), now() + interval '8 hours') returning sid`,
     [adminId, randomUUID()],
   );
-  return { identityId, adminId, sid: s.rows[0]!.sid, issuerSubject };
+  return { identityId, adminId, sid: first(s.rows).sid, issuerSubject };
 }
 
 export async function createProduct(
@@ -52,13 +58,13 @@ export async function createProduct(
      values ($1, $2, 'first_party', 'active', 'https://example.test/manifest.json') returning product_id`,
     [key, `Product ${key}`],
   );
-  const productId = p.rows[0]!.product_id;
+  const productId = first(p.rows).product_id;
   const plan = await admin.query<{ plan_id: string }>(
     `insert into umbrella.product_plans (product_id, plan_key, display_name, price_minor, billing_interval, quotas_json)
      values ($1, 'standard', 'Standard', 99900, 'month', '{"api_calls": 100}') returning plan_id`,
     [productId],
   );
-  return { productId, productKey: key, planId: plan.rows[0]!.plan_id };
+  return { productId, productKey: key, planId: first(plan.rows).plan_id };
 }
 
 export async function createOrg(admin: pg.Client): Promise<OrgFixture> {
@@ -66,23 +72,23 @@ export async function createOrg(admin: pg.Client): Promise<OrgFixture> {
     `insert into umbrella.customers (customer_key, display_name, billing_email_ciphertext) values ($1, 'Test Customer', $2) returning customer_id`,
     [slug('cust'), randomBytes(40)],
   );
-  const customerId = c.rows[0]!.customer_id;
+  const customerId = first(c.rows).customer_id;
   const le = await admin.query<{ legal_entity_id: string }>(
     `insert into umbrella.legal_entities (customer_id, legal_name) values ($1, 'Test Legal Pvt Ltd') returning legal_entity_id`,
     [customerId],
   );
-  const legalEntityId = le.rows[0]!.legal_entity_id;
+  const legalEntityId = first(le.rows).legal_entity_id;
   const o = await admin.query<{ organization_id: string }>(
     `insert into umbrella.organizations (customer_id, legal_entity_id, org_key, display_name, status)
      values ($1, $2, $3, 'Test Org', 'active') returning organization_id`,
     [customerId, legalEntityId, slug('org')],
   );
-  const organizationId = o.rows[0]!.organization_id;
+  const organizationId = first(o.rows).organization_id;
   const b = await admin.query<{ branch_id: string }>(
     `insert into umbrella.branches (organization_id, branch_key, display_name) values ($1, 'main', 'Main') returning branch_id`,
     [organizationId],
   );
-  return { customerId, legalEntityId, organizationId, branchId: b.rows[0]!.branch_id };
+  return { customerId, legalEntityId, organizationId, branchId: first(b.rows).branch_id };
 }
 
 export async function createMembership(
@@ -96,7 +102,7 @@ export async function createMembership(
      values ($1, $2, 'active', $3) returning membership_id`,
     [organizationId, identityId, owner],
   );
-  return m.rows[0]!.membership_id;
+  return first(m.rows).membership_id;
 }
 
 export async function createSubscription(
@@ -110,7 +116,7 @@ export async function createSubscription(
      values ($1, $2, $3, $4, 'INITIAL', 'commercial', now() + interval '14 days') returning subscription_id`,
     [organizationId, product.productId, product.planId, state],
   );
-  return s.rows[0]!.subscription_id;
+  return first(s.rows).subscription_id;
 }
 
 /** One row in each of the 15 RLS tables for an organization. */
@@ -126,7 +132,7 @@ export async function seedEveryTenantTable(
     `insert into umbrella.roles (organization_id, product_id, role_key, display_name) values ($1, $2, 'admin', 'Admin') returning role_id`,
     [org.organizationId, product.productId],
   );
-  const roleId = r.rows[0]!.role_id;
+  const roleId = first(r.rows).role_id;
   await admin.query(
     `insert into umbrella.permissions (permission_key, description) values ('test.read', 'Test') on conflict do nothing`,
   );
@@ -189,5 +195,5 @@ export async function createPublishedAgreement(
     `insert into umbrella.telemetry_metric_catalog (product_id, metric_key, description, unit) values ($1, 'appointments_completed', 'Completed appointments', 'count') on conflict do nothing`,
     [productId],
   );
-  return a.rows[0]!.agreement_id;
+  return first(a.rows).agreement_id;
 }

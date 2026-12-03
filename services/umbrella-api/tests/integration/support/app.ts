@@ -3,7 +3,7 @@ import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fas
 import { LocalSecretProvider } from '@suntek/crypto-kit';
 import { JwtVerifier, LocalEs256Signer, buildJwks } from '@suntek/key-signer';
 import { buildApp } from '../../../src/app.js';
-import type { TestDatabase } from './database.js';
+import type { TestDatabase } from '@suntek/umbrella-db/testing';
 
 export const ISSUER = 'https://identity.suntek.test';
 export const AUDIENCE = 'umbrella-console';

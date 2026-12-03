@@ -91,6 +91,10 @@ describe('actor rules', () => {
   it('schedulers cannot clear protected suspensions; support cannot toggle', () => {
     expect(decideTransition({ ...securitySuspended, actorKind: 'scheduler' }).ok).toBe(false);
     expect(decideTransition({ ...base, actorKind: 'support' }).ok).toBe(false);
+    expect(decideTransition({ ...base, actorKind: 'member' })).toMatchObject({
+      ok: false,
+      reason: 'MEMBER_CANNOT_TOGGLE',
+    });
   });
 
   it('billing_ops: commercial only, no deactivation, cannot lift security suspension', () => {
