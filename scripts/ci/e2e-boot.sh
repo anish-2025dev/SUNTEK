@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Boots umbrella-api, identity-api, gateway-bff, outbox-relay and webhook-dispatcher containers against the compose stack and creates
-# throwaway E2E operators. Expects the variables from scripts/ci/stack-env.sh in the environment.
+# Boots umbrella-api, identity-api, gateway-bff, outbox-relay and webhook-dispatcher containers against the compose stack, builds
+# the workspace shell and serves it through the Caddy edge, and creates throwaway E2E operators. Expects the variables from scripts/ci/stack-env.sh in the environment.
 # Usage: scripts/ci/e2e-boot.sh [image-tag]   (writes E2E_*_TOTP_URI to $GITHUB_ENV or stdout)
 set -euo pipefail
 TAG="${1:-e2e}"
 GW=http://127.0.0.1:4300
 ID=http://127.0.0.1:4200
-for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher; do
+# Browser apps run on localhost origins: Chromium accepts the Secure `__Host-` cookies there.
+SHELL_ORIGIN=http://localhost:8080
+for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher edge; do
   docker rm -f "$svc" >/dev/null 2>&1 || true
 done
 # Agreement storage (SeaweedFS in CI; deployed buckets come from infrastructure).
@@ -27,14 +29,14 @@ docker run -d --name identity-api --network host \
   -e IDENTITY_DB_URL -e IDENTITY_REDIS_URL -e IDENTITY_ISSUER="$ID" \
   -e IDENTITY_SIGNING_KEY_PEM -e IDENTITY_SIGNING_KID \
   -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
-  -e ALLOWED_ORIGINS="$GW" -e COOKIE_SECURE=false \
+  -e ALLOWED_ORIGINS="$GW,$SHELL_ORIGIN" -e COOKIE_SECURE=true \
   "suntek/identity-api:$TAG" >/dev/null
 docker run -d --name gateway-bff --network host \
   -e APP_ENV=test -e PORT=4300 -e LOG_LEVEL=info \
   -e GATEWAY_REDIS_URL -e IDENTITY_ISSUER="$ID" -e IDENTITY_JWKS_URL="$ID/.well-known/jwks.json" \
   -e IDENTITY_UPSTREAM_URL="$ID" -e UMBRELLA_UPSTREAM_URL=http://127.0.0.1:4100 \
   -e GATEWAY_ISSUER="$GW" -e GATEWAY_ASSERTION_KEY_PEM -e GATEWAY_ASSERTION_KID \
-  -e ALLOWED_ORIGINS="$GW" \
+  -e ALLOWED_ORIGINS="$GW,$SHELL_ORIGIN" \
   "suntek/gateway-bff:$TAG" >/dev/null
 docker run -d --name outbox-relay --network host \
   -e APP_ENV=test -e PORT=4400 -e LOG_LEVEL=info -e WORKER_DB_URL -e UMBRELLA_REDIS_URL="$REDIS_URL" \
@@ -46,6 +48,14 @@ docker run -d --name webhook-dispatcher --network host \
   -e WEBHOOK_ALLOW_PRIVATE_TARGETS=true -e WEBHOOK_EXTRA_CA_PEM="$E2E_WEBHOOK_CERT_PEM" \
   -e SENDER_IDLE_POLL_MS=200 \
   "suntek/webhook-dispatcher:$TAG" >/dev/null
+# Edge: the shell bundle plus same-origin API and product-UI proxies (stub products in E2E).
+pnpm --filter @suntek/workspace-shell-web build >/dev/null
+docker run -d --name edge --network host \
+  -e SHELL_ADDRESS=:8080 -e GATEWAY_UPSTREAM=127.0.0.1:4300 \
+  -v "$PWD/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$PWD/infra/caddy/products.e2e:/etc/caddy/products:ro" \
+  -v "$PWD/apps/workspace-shell-web/dist:/srv/workspace-shell:ro" \
+  mirror.gcr.io/library/caddy:2.10.2-alpine >/dev/null
 wait_for() {
   for _ in $(seq 1 40); do curl -fsS "$1" >/dev/null 2>&1 && return 0; sleep 1; done
   echo "not ready: $1" >&2
@@ -56,6 +66,7 @@ wait_for "$ID/health/ready"
 wait_for "$GW/health/ready"
 wait_for http://127.0.0.1:4400/health/ready
 wait_for http://127.0.0.1:4500/health/ready
+wait_for "$SHELL_ORIGIN/"
 
 # Throwaway operators (one per spec: TOTP steps are single-use per operator); passwords via stdin.
 operator() {
@@ -74,3 +85,4 @@ emit() {
 }
 emit E2E_OPERATOR_TOTP_URI "$(operator "$E2E_ADMIN_EMAIL")"
 emit E2E_EVENTS_TOTP_URI "$(operator "$E2E_EVENTS_ADMIN_EMAIL")"
+emit E2E_SHELL_TOTP_URI "$(operator "$E2E_SHELL_ADMIN_EMAIL")"

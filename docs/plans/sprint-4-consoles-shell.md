@@ -163,6 +163,11 @@ products. The migration is expand-only, and the previous API version ignores the
   suspensions (now `FOR NO KEY UPDATE`); SeaweedFS needed volume headroom per bucket. The tenant
   role resolves members through the org-scoped view `umbrella.member_session_context`, not grants
   on the identity schema.
+- 2026-12-03 4b-1: `@suntek/ui`, `apps/workspace-shell-web`, `infra/caddy`, `e2e/workspace-shell.spec.ts`
+  (owner TOTP enrolment, agreement sign-off, alpha down and alpha tampered → isolated error card
+  while beta and the shell keep working, read-only and suspended states, org switch in the same
+  document, org suspension → session revoked), ADR 0012. Local E2E needs `pnpm db:migrate` and
+  freshly built service images; stale ones gave misleading 404/500 responses.
 
 ## 8. Sprint 4b execution design (analysed 2026-12-03, before coding)
 
