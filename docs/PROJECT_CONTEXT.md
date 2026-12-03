@@ -157,6 +157,16 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 - Final retention periods (compliance review).
 - OCI tenancy, compartment and Vault details (needed in Sprint 7).
 
+**Decided by the architect under ambiguity** (safest reversible default; owner may override):
+
+| Date       | Decision                                                                                                                                     | Where                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 2026-12-03 | R-5 grace applies only when the umbrella is **unreachable**; a fresh `suspended`/`read_only` snapshot is enforced at once (D19 vs V4 gate 4) | `plans/sprint-3-events-entitlements-webhooks.md` A1 |
+| 2026-12-03 | After the 24 h grace: read-only lock (reads continue if the last verified state allowed them; all writes 503)                                | same, A2                                            |
+| 2026-12-03 | GitHub Packages needs the owner scope: publish as `@anish-2025dev/suntek-<name>`; consumers alias them back to `@suntek/*`                   | same, A3                                            |
+| 2026-12-03 | Route risk defaults: GET = read, other methods = **high** unless a route is explicitly allow-listed as low-risk                              | same, E5                                            |
+| 2026-12-03 | `/oauth2/authorize` and the code exchange apply the same MFA and organization-status rules as interactive sign-in (found by tests)           | ADR 0009 §6                                         |
+
 ## 8. Working agreement (owner, 2026-12-03)
 
 - The owner asked for **continuous, autonomous delivery** sprint after sprint without waiting for
