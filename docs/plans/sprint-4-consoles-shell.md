@@ -163,3 +163,76 @@ products. The migration is expand-only, and the previous API version ignores the
   suspensions (now `FOR NO KEY UPDATE`); SeaweedFS needed volume headroom per bucket. The tenant
   role resolves members through the org-scoped view `umbrella.member_session_context`, not grants
   on the identity schema.
+- 2026-12-03 4b-1: `@suntek/ui`, `apps/workspace-shell-web`, `infra/caddy`, `e2e/workspace-shell.spec.ts`
+  (owner TOTP enrolment, agreement sign-off, alpha down and alpha tampered → isolated error card
+  while beta and the shell keep working, read-only and suspended states, org switch in the same
+  document, org suspension → session revoked), ADR 0012. Local E2E needs `pnpm db:migrate` and
+  freshly built service images; stale ones gave misleading 404/500 responses.
+
+## 8. Sprint 4b execution design (analysed 2026-12-03, before coding)
+
+**Split.** 4b ships as two PRs so the exit gate lands first:
+
+- **4b-1:** `packages/ui`, `apps/workspace-shell-web`, `infra/caddy`, and the shell Playwright suite
+  with the exit gate (product down / integrity mismatch → isolated error card).
+- **4b-2:** `apps/umbrella-console-web` and the console Playwright suite.
+
+No requirement is dropped; U1–U5 are all covered across the two PRs.
+
+**Auth in the browser** (existing identity API, unchanged):
+
+- **Shell sign-in sequence:**
+  1. `POST /v1/identity/auth/login` (→ `mfa/verify` or `mfa/enroll[/confirm]` when challenged) returns an identity access token, the organization list, and the `__Host-suntek_id` cookie.
+  2. `POST /v1/identity/auth/switch-org` returns an organization token (shell audience) and the `__Host-suntek_org` cookie.
+- **Reload:** `POST /v1/identity/auth/refresh` (org cookie), else `/auth/session/refresh` (identity cookie) → the picker, else the login page.
+- **Refresh:** goes through `@suntek/auth-client` (`navigator.locks` + `BroadcastChannel`) with an `Idempotency-Key` op id.
+- **Token storage:** access tokens are kept in memory only.
+- **CSRF:** every unsafe request sends `x-requested-with: suntek-web`.
+- **Org switch:** happens without a reload. It unmounts the products, swaps the token and refetches `/v1/me/workspace`.
+- **Cookies on plain-HTTP localhost:** `__Host-` cookies need `Secure`, and Chromium accepts `Secure` cookies on `http://localhost`. So E2E runs identity with `COOKIE_SECURE=true` and the apps on `localhost` origins.
+
+**Product module contract (`@suntek/ui`, browser-only types):**
+
+- **Loading:** the entry is loaded with `<script type="module" src="{basePath}{entry}" integrity="{sha384}" crossorigin="anonymous">`.
+  - Dynamic `import()` cannot carry SRI.
+  - `blob:` URLs would break CSP `script-src 'self'`.
+- **Registration:** on evaluation the module calls `globalThis.suntekShell.register(productKey, { mount })`.
+- **`mount(el, ctx)`:**
+  - Returns `unmount()`.
+  - `ctx` is `{ productKey, basePath, organization: {organizationId, displayName}, access, maintenance, navigate(path) }`.
+  - Token access for product APIs (`ctx.getAccessToken`) arrives with the first product API in Sprint 5.
+- **Failure handling:**
+  - Script `error` event (404/502/network, or an integrity mismatch, which the browser reports as an error) → isolated error card.
+  - No registration within 10 s → error card.
+  - `mount` throwing → error card.
+  - A React error boundary sits around each product.
+  - Other products and the shell chrome keep working.
+- **Access states rendered by the shell before mounting:**
+  - `none` with `ORGANIZATION_SUSPENDED` → the whole org is blocked.
+  - Agreement pending → owner sign-off screen, or "waiting for an owner" for other members.
+  - Maintenance → maintenance card.
+  - `read` → read-only banner, and the product is mounted with `access: 'read'`.
+  - Not installed (no manifest pinned) → "not available yet".
+
+**Edge (`infra/caddy/Caddyfile`):**
+
+- One site per app; the ports come from environment variables.
+- Static `dist` with SPA fallback; `index.html` is `no-store`, `assets/*` are immutable.
+- `/v1/*`, `/oauth2/*` and `/.well-known/*` are reverse-proxied to the gateway.
+- Security headers: strict CSP, HSTS (deployed TLS only), `nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`.
+- Product UI upstreams come from `import /etc/caddy/products/*.caddy`, a per-environment file of `handle /{productKey}/*` blocks. In E2E it points to two Playwright-controlled stub servers.
+- Image: `mirror.gcr.io/library/caddy:2.10.2-alpine`; Docker Hub rate-limits CI and the dev box.
+
+**E2E stubs:**
+
+- Products `e2e-alpha` and `e2e-beta` have fixed keys and are created idempotently.
+- Each stub server serves `assets/app.js`, which registers and renders a marker.
+- The spec stops alpha → the alpha error card appears while beta still mounts and the shell still works.
+- A manifest pinned with the wrong `integrity` → integrity error card.
+
+**Frontend tests:** Vitest `jsdom` project for `packages/ui` and the apps. It covers:
+
+- The loader (script error, timeout, registration).
+- The access-state gate.
+- The error boundary.
+- The API client (envelope, CSRF header, 401 → single refresh → retry once).

@@ -169,7 +169,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci/stack-env.sh
-      - name: Boot the full stack (databases, cache, storage, APIs, gateway, outbox relay, webhooks)
+      - name: Install the Playwright browser (workspace shell UI suite)
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Boot the full stack (databases, cache, storage, APIs, gateway, outbox relay, webhooks, edge)
         run: |
           $COMPOSE up -d --wait
           pnpm db:bootstrap && pnpm db:migrate
@@ -184,14 +186,16 @@ jobs:
         run: pnpm exec playwright test --config e2e/playwright.config.ts
       - if: failure()
         run: |
-          for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher; do
+          for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher edge; do
             docker logs $svc 2>&1 | tail -200
           done
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
-          path: playwright-report
+          path: |
+            playwright-report
+            test-results
           retention-days: 14
 
   multiarch-build-and-dr-drill:

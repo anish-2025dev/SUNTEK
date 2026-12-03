@@ -158,16 +158,20 @@ export class TokenManager {
 /** Wires the browser primitives when available (falls back to in-tab single flight). */
 export function createBrowserTokenManager(
   refresh: RefreshFn,
-  options: Omit<TokenManagerOptions, 'refresh' | 'locks' | 'channel'> = {},
+  options: Omit<TokenManagerOptions, 'refresh' | 'locks' | 'channel'> & {
+    /** Separate session kinds (identity vs organization) need separate channels and locks. */
+    channelName?: string;
+  } = {},
 ): TokenManager {
+  const { channelName = 'suntek:auth', ...rest } = options;
   const nav = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator;
   const Channel = (
     globalThis as unknown as { BroadcastChannel?: new (name: string) => ChannelLike }
   ).BroadcastChannel;
   return new TokenManager({
-    ...options,
+    ...rest,
     refresh,
     locks: nav?.locks ?? null,
-    channel: Channel ? new Channel('suntek:auth') : null,
+    channel: Channel ? new Channel(channelName) : null,
   });
 }

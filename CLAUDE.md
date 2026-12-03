@@ -176,3 +176,5 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never verify lint/typecheck with stale `dist/` folders present: CI lints before building, so run gates after `rm -rf packages/*/dist` and give every tsconfig that imports workspace packages `customConditions: ["@suntek/source"]`.
 - Never lock a parent row `FOR UPDATE` in a transaction that already inserted a child referencing it (FK takes `FOR KEY SHARE`): the upgrade deadlocks concurrent callers; use `FOR NO KEY UPDATE` unless the key itself changes.
 - Never add a SeaweedFS bucket in dev/CI without volume headroom: each bucket is a collection that grows 7 volumes on first write, so `-volume.max` must cover every bucket or PutObject fails with InternalError.
+- Never pass a `Uint8Array` of unknown buffer type to WebCrypto or `Blob` under TS 5.9+: create it from `new ArrayBuffer(n)` and type it `Uint8Array<ArrayBuffer>`.
+- Never debug local E2E failures against stale stacks: run `pnpm db:migrate` and rebuild the service images (with the proxy CA build secret) before booting.

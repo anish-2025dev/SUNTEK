@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TokenManager, type ChannelLike, type LockManagerLike } from './index.js';
+import {
+  TokenManager,
+  createBrowserTokenManager,
+  type ChannelLike,
+  type LockManagerLike,
+} from './index.js';
 
 /** In-memory model of navigator.locks (exclusive, FIFO) shared by "tabs". */
 class FakeLocks implements LockManagerLike {
@@ -106,5 +111,30 @@ describe('TokenManager', () => {
     const tm = new TokenManager({ refresh, channel: bus.channel(), now: () => NOW });
     bus.channel().postMessage({ type: 'suntek:tokens', token: 42 });
     expect(await tm.getAccessToken()).toBe('real');
+  });
+});
+
+describe('createBrowserTokenManager', () => {
+  it('keeps session kinds on separate channels so tokens never cross over', () => {
+    const names: string[] = [];
+    class FakeChannel {
+      constructor(name: string) {
+        names.push(name);
+      }
+      readonly postMessage = vi.fn();
+      readonly addEventListener = vi.fn();
+      readonly close = vi.fn();
+    }
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+    try {
+      createBrowserTokenManager(() => Promise.reject(new Error('unused')));
+      createBrowserTokenManager(() => Promise.reject(new Error('unused')), {
+        channelName: 'suntek:auth:org',
+        lockName: 'suntek:refresh:org',
+      });
+      expect(names).toEqual(['suntek:auth', 'suntek:auth:org']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

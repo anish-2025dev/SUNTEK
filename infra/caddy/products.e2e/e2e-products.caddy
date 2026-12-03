@@ -1,0 +1,7 @@
+# E2E product UI upstreams: Playwright-controlled stub servers (e2e/support/stub-product.ts).
+handle /e2e-alpha/* {
+	reverse_proxy 127.0.0.1:4611
+}
+handle /e2e-beta/* {
+	reverse_proxy 127.0.0.1:4612
+}
