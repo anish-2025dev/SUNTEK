@@ -17,6 +17,12 @@ importers:
       '@redocly/cli':
         specifier: ^2.87.0
         version: 2.87.0
+      '@suntek/access-context':
+        specifier: workspace:*
+        version: link:packages/access-context
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
       '@suntek/crypto-kit':
         specifier: workspace:*
         version: link:packages/crypto-kit
@@ -29,6 +35,9 @@ importers:
       '@suntek/redis-kit':
         specifier: workspace:*
         version: link:packages/redis-kit
+      '@suntek/service-assertion':
+        specifier: workspace:*
+        version: link:packages/service-assertion
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7

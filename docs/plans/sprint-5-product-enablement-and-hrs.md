@@ -63,6 +63,21 @@ Each PR passes all 7 CI gates of its own repository before merge into `dev`.
 | P6  | Gateway `PRODUCT_ROUTES`; branch events; `scripts/sdk/vendor.mjs`; `templates/product-starter/` (the files a product repo copies: CLAUDE.md product section, CI, compose, Dockerfile, eslint boundaries).                         | Gateway: unknown product 404, `X-Auth-*` stripped, assertion `aud` per product, forged prefix. Vendor checksums reproducible.                                      |
 | P7  | Shell: an **Organization** area for owners and admins (branches, members, invites, roles) using the console component patterns.                                                                                                   | Vitest (jsdom) + Playwright: owner invites by phone, grants an HRS role, the member's next request sees the new permission.                                        |
 
+**5.0 progress (2026-12-03).** P1–P7 implemented on `feature/sprint-5-0-product-enablement` (ADR 0014).
+Changes from this plan, found while building:
+
+- P1/P3: email/phone "invites" became **direct phone provisioning** (membership `invited` until the first
+  OTP sign-in) because SMS invite secrets were unnecessary risk. Email invites keep the existing token flow.
+- P3: owners and admins also manage the organization's **company code**. Employee OTP sign-in needs it,
+  and nothing could set it before. `GET /v1/me/org/products` lists grantable products in any
+  integration mode.
+- P4: the peer endpoint is `/_internal/v1/members/provision` (idempotent by correlation id).
+- P5: the L2 cache is an interface (`TtlCache` from redis-kit fits); L2 outages are treated as misses
+  (unit-tested). The resolver has no Valkey dependency of its own.
+- P6: `templates/product-starter/` moves to 5a-0, where it is proven by bootstrapping suntek-hrs from it.
+- P7: the Playwright journey uses a loopback SMS sink (identity-api `SMS_PROVIDER=sink`, development
+  and test only) and a stub product API built only from the SDK, behind `PRODUCT_ROUTES`.
+
 ### 5a SUNTEK-HRS (new private repository `anish-2025dev/suntek-hrs`)
 
 | PR   | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Exit evidence                                                                                               |

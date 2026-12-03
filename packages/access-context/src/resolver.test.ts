@@ -169,6 +169,22 @@ describe('AccessResolver', () => {
     expect(d.source.calls).toBe(1);
   });
 
+  it('treats a down L2 (Valkey) as a miss: fresh answers still flow, grace still uses L1', async () => {
+    const down: AccessCache = {
+      get: () => Promise.reject(new Error('ECONNREFUSED')),
+      set: () => Promise.reject(new Error('ECONNREFUSED')),
+      del: () => Promise.reject(new Error('ECONNREFUSED')),
+    };
+    const { source, resolver, advance } = setup(down);
+    expect((await resolver.resolve(principal, 'high')).membershipVersion).toBe(3);
+    source.mode = 'down';
+    advance(61_000);
+    expect(await codeOf(resolver.resolve(principal, 'read'))).toBe('ok');
+    expect(await codeOf(resolver.resolve(principal, 'high'))).toBe('DEPENDENCY_UNAVAILABLE');
+    source.mode = new AccessRefusedError('unauthorized');
+    expect(await codeOf(resolver.resolve(principal, 'read'))).toBe('UNAUTHORIZED');
+  });
+
   it('invalidates everything when this product activates a new catalog', async () => {
     const l2 = new MapCache();
     const { source, resolver } = setup(l2);
