@@ -170,3 +170,4 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never let an OIDC `/authorize` (or any token-minting path) skip a policy the interactive path enforces (MFA, org status): share one check and test each issuing path against it.
 - Never merge `set-cookie` values manually in Fastify: `reply.header('set-cookie', v)` already appends, so re-sending the previous list duplicates cookies; assert exact Set-Cookie counts in tests.
 - Never test path-traversal defences with `inject()` or `fetch()`: both normalise `..` segments first; send raw request lines over a real socket (`node:http`).
+- Never write a URL check regex whose path part allows `#` or `@` when the rule forbids fragments/credentials: exclude those characters in every segment and test each forbidden form.

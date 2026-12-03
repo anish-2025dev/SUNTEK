@@ -1,7 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type { ActorKind, ReasonCategory, SubscriptionState } from '@suntek/contracts';
 
-/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0007. */
+/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0008. */
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type BigintString = ColumnType<
@@ -384,6 +384,47 @@ export interface OutboxEventsTable {
   created_at: CreatedAt;
 }
 
+export interface ProcessedEventsTable {
+  consumer_name: string;
+  event_id: string;
+  processed_at: CreatedAt;
+}
+
+export type WebhookDeliveryStatus = 'pending' | 'leased' | 'delivered' | 'dead';
+
+export interface WebhookEndpointsTable {
+  endpoint_id: Generated<string>;
+  product_id: string;
+  organization_id: string | null;
+  url: string;
+  event_types: string[];
+  secret_ciphertext: Buffer;
+  previous_secret_ciphertext: Buffer | null;
+  previous_secret_expires_at: Timestamp | null;
+  status: Generated<'active' | 'disabled'>;
+  version: Generated<number>;
+  created_by: string;
+  created_at: CreatedAt;
+  updated_at: Generated<Date>;
+}
+
+export interface WebhookDeliveriesTable {
+  delivery_id: Generated<string>;
+  endpoint_id: string;
+  event_id: string;
+  event_type: string;
+  payload: Json<Record<string, unknown>>;
+  status: Generated<WebhookDeliveryStatus>;
+  attempts: Generated<number>;
+  next_attempt_at: Generated<Date>;
+  lease_owner: string | null;
+  lease_until: Timestamp | null;
+  last_status_code: number | null;
+  last_error_code: string | null;
+  delivered_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
 export interface AuditEventsTable {
   audit_id: Generated<string>;
   actor_identity_id: string | null;
@@ -442,6 +483,9 @@ export interface Database {
   'umbrella.subscription_history': SubscriptionHistoryTable;
   'umbrella.legal_hold_history': LegalHoldHistoryTable;
   'umbrella.outbox_events': OutboxEventsTable;
+  'umbrella.processed_events': ProcessedEventsTable;
+  'umbrella.webhook_endpoints': WebhookEndpointsTable;
+  'umbrella.webhook_deliveries': WebhookDeliveriesTable;
   'umbrella.audit_events': AuditEventsTable;
   'umbrella.idempotency_records': IdempotencyRecordsTable;
 }
