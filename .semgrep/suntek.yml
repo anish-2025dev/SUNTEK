@@ -1,0 +1,69 @@
+# Custom SAST rules enforcing CLAUDE.md §4/§7. Run: semgrep scan --config .semgrep --error
+rules:
+  - id: suntek-no-rls-bypass
+    message: app.rls_bypass (or any RLS bypass flag) is forbidden; use role-scoped RLS (ADR 0004).
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include: ['*.ts', '*.js', '*.sql']
+      exclude: ['.semgrep/**', 'eslint.config.js']
+    pattern-regex: (?i)rls_bypass|(?<!no)(?<!rol)bypassrls
+
+  - id: suntek-no-sql-raw-with-variables
+    message: sql.raw() with a non-literal argument allows SQL injection; use parameterised sql`` or Kysely builders.
+    severity: ERROR
+    languages: [typescript]
+    paths:
+      exclude: ['**/tests/**', '**/*.test.ts']
+    patterns:
+      - pattern: sql.raw($X)
+      - pattern-not: sql.raw("...")
+
+  - id: suntek-no-interpolated-query-strings
+    message: Never build SQL by string interpolation; pass parameters ($1, $2...).
+    severity: ERROR
+    languages: [typescript]
+    patterns:
+      - pattern-either:
+          - pattern: $C.query(`...${$X}...`, ...)
+          - pattern: $C.query("..." + $X, ...)
+      - metavariable-pattern:
+          metavariable: $X
+          patterns:
+            - pattern-not: ident(...)
+            - pattern-not: literal(...)
+            - pattern-not: $C.escapeIdentifier(...)
+            - pattern-not: $C.escapeLiteral(...)
+
+  - id: suntek-no-float-money
+    message: Money must be bigint minor units or decimal strings, never JS numbers (CLAUDE.md §4).
+    severity: ERROR
+    languages: [typescript]
+    patterns:
+      - pattern-either:
+          - pattern: parseFloat($X)
+          - pattern: Number($X)
+          - pattern: Math.round($X)
+          - pattern: $X.toFixed(...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).*(amount|price|minor|paise|rupee|total|subtotal|tax|salary|wage).*
+
+  - id: suntek-no-trust-client-auth-headers
+    message: X-Auth-* headers are only trusted from a verified gateway assertion, never read from the client request.
+    severity: ERROR
+    languages: [typescript]
+    patterns:
+      - pattern-either:
+          - pattern: $REQ.headers[$H]
+          - pattern: $REQ.headers.$H
+      - metavariable-regex:
+          metavariable: $H
+          regex: (?i)['"]?x-auth-.*
+      - pattern-not-inside: Reflect.deleteProperty(...)
+
+  - id: suntek-no-secrets-in-urls
+    message: Never put tokens, OTPs, invite secrets or PII in URLs or query strings (CLAUDE.md §4).
+    severity: ERROR
+    languages: [typescript]
+    pattern-regex: '[?&](access_token|refresh_token|token|otp|invite|password|secret|email|phone)='
