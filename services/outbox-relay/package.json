@@ -1,0 +1,22 @@
+{
+  "name": "@suntek/outbox-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --conditions=@suntek/source src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@suntek/contracts": "workspace:*",
+    "@suntek/redis-kit": "workspace:*",
+    "@suntek/tenant-db": "workspace:*",
+    "@suntek/umbrella-db": "workspace:*",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  }
+}

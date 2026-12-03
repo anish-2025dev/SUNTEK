@@ -75,7 +75,9 @@ grant select, update on umbrella.webhook_deliveries to umbrella_control_svc;
 grant select on umbrella.webhook_endpoints to umbrella_worker_svc;
 grant select, insert, update on umbrella.webhook_deliveries to umbrella_worker_svc;
 
--- Outbox relay janitor: bounded pruning of published events and old dedupe records.
+-- Outbox relay janitor: bounded pruning of published events and old dedupe records. Published
+-- outbox rows are pruned by uuidv7 key range (primary key); dedupe records need a time index.
+create index processed_events_processed_at_idx on umbrella.processed_events (processed_at);
 grant delete on umbrella.outbox_events, umbrella.processed_events to umbrella_worker_svc;
 -- Entitlement resolution (umbrella-api internal endpoint, control role) reads products/plans
 -- (already granted) and subscriptions (control policy exists).

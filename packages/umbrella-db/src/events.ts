@@ -1,4 +1,4 @@
-import type { Transaction } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { ActorKind } from '@suntek/contracts';
 import type { Database } from './schema.js';
 
@@ -76,4 +76,28 @@ export async function appendOutbox(
       })),
     )
     .execute();
+}
+
+/**
+ * Consumer inbox (V4 §10): runs `effect` at most once per (consumer, event). The dedupe row and the
+ * effect commit in the same transaction, so a crash between them leaves neither and redelivery is safe.
+ * Returns false when the event was already processed (the effect did not run).
+ */
+export async function processOnce(
+  db: Kysely<Database>,
+  consumerName: string,
+  eventId: string,
+  effect: (trx: Transaction<Database>) => Promise<void>,
+): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const inserted = await trx
+      .insertInto('umbrella.processed_events')
+      .values({ consumer_name: consumerName, event_id: eventId })
+      .onConflict((oc) => oc.doNothing())
+      .returning('event_id')
+      .executeTakeFirst();
+    if (!inserted) return false;
+    await effect(trx);
+    return true;
+  });
 }
