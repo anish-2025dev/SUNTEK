@@ -20,6 +20,9 @@ export function createRedis(options: RedisClientOptions): Redis {
     maxRetriesPerRequest: 1,
     enableOfflineQueue: false,
     lazyConnect: true,
+    // Least-privilege ACL users cannot run INFO, so the ready check only logs noise. While the server
+    // is still loading, commands fail with LOADING and callers fail closed as for any outage.
+    enableReadyCheck: false,
     retryStrategy: (times) => Math.min(50 * 2 ** times, 2_000) + Math.floor(Math.random() * 100),
   });
 }

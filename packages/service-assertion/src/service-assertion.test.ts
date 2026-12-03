@@ -89,4 +89,37 @@ describe('service assertions', () => {
       reason: 'unavailable',
     });
   });
+
+  it('binds each trusted issuer to its own keys (a peer key cannot speak as the gateway)', async () => {
+    const gw = (await LocalEs256Signer.generate('gw-1')).signer;
+    const hrs = (await LocalEs256Signer.generate('hrs-1')).signer;
+    const PEER = 'urn:suntek:service:suntek-hrs';
+    const av = new AssertionVerifier({
+      audience: 'umbrella-api',
+      replay: new MemoryReplay(),
+      trusted: [
+        { issuer: ISS, verifier: new JwtVerifier(await buildJwks([gw])) },
+        { issuer: PEER, verifier: new JwtVerifier(await buildJwks([hrs])) },
+      ],
+    });
+    const base = { audience: 'umbrella-api', subject: 'svc', method: 'POST', path: '/x', body: '' };
+    const req = { method: 'POST', path: '/x', body: '' };
+    const peer = await av.verify(await mintAssertion(hrs, { ...base, issuer: PEER }), req);
+    expect(peer.ok && peer.assertion.issuer).toBe(PEER);
+    const gateway = await av.verify(await mintAssertion(gw, { ...base, issuer: ISS }), req);
+    expect(gateway.ok && gateway.assertion.issuer).toBe(ISS);
+    const forged = await av.verify(await mintAssertion(hrs, { ...base, issuer: ISS }), req);
+    expect(forged.ok).toBe(false);
+    expect(
+      () =>
+        new AssertionVerifier({
+          audience: 'a',
+          replay: new MemoryReplay(),
+          trusted: [
+            { issuer: ISS, verifier: new JwtVerifier([]) },
+            { issuer: ISS, verifier: new JwtVerifier([]) },
+          ],
+        }),
+    ).toThrow('duplicate');
+  });
 });

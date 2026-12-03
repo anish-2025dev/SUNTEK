@@ -56,6 +56,8 @@ const count = (rows: unknown[]) => rows.length;
 
 describe('schema invariants', () => {
   it('forces RLS on all 15 tenant tables and on every umbrella table carrying organization_id', async () => {
+    // Control-plane tables that carry organization_id but are never reachable by the tenant role.
+    const controlOnly = ['webhook_endpoints'];
     const { rows } = await admin.query<{ relname: string; rls: boolean; forced: boolean }>(
       `select c.relname, c.relrowsecurity as rls, c.relforcerowsecurity as forced
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -64,8 +66,15 @@ describe('schema invariants', () => {
                        where col.table_schema = 'umbrella' and col.table_name = c.relname
                          and col.column_name = 'organization_id')`,
     );
-    expect(rows.map((r) => r.relname).sort()).toEqual([...TENANT_TABLES].sort());
+    expect(rows.map((r) => r.relname).sort()).toEqual([...TENANT_TABLES, ...controlOnly].sort());
     expect(rows.every((r) => r.rls && r.forced)).toBe(true);
+    const grants = await admin.query<{ n: number }>(
+      `select count(*)::int as n from information_schema.role_table_grants
+        where grantee = 'umbrella_tenant_svc' and table_schema = 'umbrella'
+          and table_name = any($1::text[])`,
+      [[...controlOnly, 'webhook_deliveries']],
+    );
+    expect(grants.rows[0]?.n).toBe(0);
   });
 
   it('names a role on every policy (no PUBLIC policies that could OR into other roles)', async () => {

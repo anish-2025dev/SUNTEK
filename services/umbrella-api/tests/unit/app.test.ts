@@ -142,6 +142,39 @@ describe('config', () => {
   });
 });
 
+describe('deployed configuration guards', () => {
+  const deployed = {
+    APP_ENV: 'production',
+    UMBRELLA_DB_URL: 'postgres://a@h/d',
+    UMBRELLA_TENANT_DB_URL: 'postgres://b@h/d',
+    IDENTITY_ISSUER: 'https://id.example.com',
+    IDENTITY_JWKS_JSON: '{"keys":[]}',
+    SUNTEK_DATA_KEYS: 'k:x',
+    SUNTEK_ACTIVE_DATA_KEY: 'k',
+    SUNTEK_LOOKUP_KEY: 'x',
+    SERVICE_ASSERTION_MODE: 'required',
+    GATEWAY_ISSUER: 'https://gw.example.com',
+    GATEWAY_JWKS_JSON: '{"keys":[]}',
+    UMBRELLA_REDIS_URL: 'redis://u@h:6379/0',
+    UMBRELLA_LEASE_KEY_PEM: 'x'.repeat(120),
+    UMBRELLA_LEASE_KID: 'lease-1',
+  };
+
+  it('requires the lease key and refuses private webhook targets when deployed', () => {
+    expect(() => loadConfig(deployed)).not.toThrow();
+    expect(() => loadConfig({ ...deployed, UMBRELLA_LEASE_KID: undefined })).toThrow(
+      /UMBRELLA_LEASE_KID/,
+    );
+    expect(() => loadConfig({ ...deployed, WEBHOOK_ALLOW_PRIVATE_TARGETS: 'true' })).toThrow(
+      /WEBHOOK_ALLOW_PRIVATE_TARGETS/,
+    );
+    expect(
+      loadConfig({ ...deployed, APP_ENV: 'test', WEBHOOK_ALLOW_PRIVATE_TARGETS: 'true' })
+        .WEBHOOK_ALLOW_PRIVATE_TARGETS,
+    ).toBe(true);
+  });
+});
+
 describe('operator routes without configured auth', () => {
   it('fail closed with 401 and advertise the bearer scheme in OpenAPI', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/admin/products' });

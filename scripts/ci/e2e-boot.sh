@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Boots umbrella-api, identity-api and gateway-bff containers against the compose stack and creates
-# a throwaway E2E operator. Expects the variables from scripts/ci/stack-env.sh in the environment.
-# Usage: scripts/ci/e2e-boot.sh [image-tag]   (writes E2E_OPERATOR_TOTP_URI to $GITHUB_ENV or stdout)
+# Boots umbrella-api, identity-api, gateway-bff, outbox-relay and webhook-dispatcher containers against the compose stack and creates
+# throwaway E2E operators. Expects the variables from scripts/ci/stack-env.sh in the environment.
+# Usage: scripts/ci/e2e-boot.sh [image-tag]   (writes E2E_*_TOTP_URI to $GITHUB_ENV or stdout)
 set -euo pipefail
 TAG="${1:-e2e}"
 GW=http://127.0.0.1:4300
 ID=http://127.0.0.1:4200
-for svc in umbrella-api identity-api gateway-bff; do
+for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher; do
   docker rm -f "$svc" >/dev/null 2>&1 || true
 done
 docker run -d --name umbrella-api --network host \
@@ -16,6 +16,8 @@ docker run -d --name umbrella-api --network host \
   -e SERVICE_ASSERTION_MODE=required -e GATEWAY_ISSUER="$GW" -e GATEWAY_JWKS_JSON \
   -e UMBRELLA_REDIS_URL="$REDIS_URL" \
   -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
+  -e UMBRELLA_LEASE_KEY_PEM -e UMBRELLA_LEASE_KID -e PEER_SERVICES_JSON \
+  -e WEBHOOK_ALLOW_PRIVATE_TARGETS=true \
   "suntek/umbrella-api:$TAG" >/dev/null
 docker run -d --name identity-api --network host \
   -e APP_ENV=test -e PORT=4200 -e LOG_LEVEL=info \
@@ -31,6 +33,16 @@ docker run -d --name gateway-bff --network host \
   -e GATEWAY_ISSUER="$GW" -e GATEWAY_ASSERTION_KEY_PEM -e GATEWAY_ASSERTION_KID \
   -e ALLOWED_ORIGINS="$GW" \
   "suntek/gateway-bff:$TAG" >/dev/null
+docker run -d --name outbox-relay --network host \
+  -e APP_ENV=test -e PORT=4400 -e LOG_LEVEL=info -e WORKER_DB_URL -e UMBRELLA_REDIS_URL="$REDIS_URL" \
+  -e RELAY_IDLE_POLL_MS=200 \
+  "suntek/outbox-relay:$TAG" >/dev/null
+docker run -d --name webhook-dispatcher --network host \
+  -e APP_ENV=test -e PORT=4500 -e LOG_LEVEL=info -e WORKER_DB_URL -e UMBRELLA_REDIS_URL="$REDIS_URL" \
+  -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
+  -e WEBHOOK_ALLOW_PRIVATE_TARGETS=true -e WEBHOOK_EXTRA_CA_PEM="$E2E_WEBHOOK_CERT_PEM" \
+  -e SENDER_IDLE_POLL_MS=200 \
+  "suntek/webhook-dispatcher:$TAG" >/dev/null
 wait_for() {
   for _ in $(seq 1 40); do curl -fsS "$1" >/dev/null 2>&1 && return 0; sleep 1; done
   echo "not ready: $1" >&2
@@ -39,14 +51,23 @@ wait_for() {
 wait_for http://127.0.0.1:4100/ready
 wait_for "$ID/health/ready"
 wait_for "$GW/health/ready"
+wait_for http://127.0.0.1:4400/health/ready
+wait_for http://127.0.0.1:4500/health/ready
 
-# Throwaway operator for the auth-flow spec; the password comes from stdin, never argv.
-out="$(printf '%s' "$E2E_ADMIN_PASSWORD" | ADMIN_EMAIL="$E2E_ADMIN_EMAIL" ADMIN_ROLE=super_admin \
-  pnpm --silent --filter @suntek/identity-api admin:create)"
-uri="$(printf '%s\n' "$out" | grep '^otpauth://')"
-if [[ -n "${GITHUB_ENV:-}" ]]; then
-  echo "::add-mask::$uri"
-  echo "E2E_OPERATOR_TOTP_URI=$uri" >> "$GITHUB_ENV"
-else
-  printf 'export E2E_OPERATOR_TOTP_URI=%q\n' "$uri"
-fi
+# Throwaway operators (one per spec: TOTP steps are single-use per operator); passwords via stdin.
+operator() {
+  local out
+  out="$(printf '%s' "$E2E_ADMIN_PASSWORD" | ADMIN_EMAIL="$1" ADMIN_ROLE=super_admin \
+    pnpm --silent --filter @suntek/identity-api admin:create)"
+  printf '%s\n' "$out" | grep '^otpauth://'
+}
+emit() {
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    echo "::add-mask::$2"
+    echo "$1=$2" >> "$GITHUB_ENV"
+  else
+    printf 'export %s=%q\n' "$1" "$2"
+  fi
+}
+emit E2E_OPERATOR_TOTP_URI "$(operator "$E2E_ADMIN_EMAIL")"
+emit E2E_EVENTS_TOTP_URI "$(operator "$E2E_EVENTS_ADMIN_EMAIL")"

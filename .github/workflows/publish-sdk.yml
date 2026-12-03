@@ -1,0 +1,40 @@
+# Publishes the Suntek SDK packages to GitHub Packages (plan S1, decision A3). Release promotion is
+# the owner's decision: manual dispatch, and only from `main` after the CI gates passed there.
+name: Publish SDK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@anish-2025dev'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm -r --filter "./packages/*" build
+      # Tarball SHA-256s are printed to the log and the job summary as the release record
+      # (GitHub Packages does not accept npm provenance statements).
+      - name: Pack and publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/sdk/pack.mjs --publish | tee -a "$GITHUB_STEP_SUMMARY"

@@ -10,3 +10,4 @@ infra/pki/out/
 test-results/
 playwright-report/
 sbom*.json
+.sdk-dist/

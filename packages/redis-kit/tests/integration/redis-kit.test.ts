@@ -4,6 +4,8 @@ import {
   ReplayCache,
   RevocationStore,
   SlidingWindowLimiter,
+  StreamTail,
+  TtlCache,
   connectRedis,
   createRedis,
   type Redis,
@@ -73,5 +75,35 @@ describe('fail-fast behaviour', () => {
     await expect(store.isRevoked(randomUUID())).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(3_000);
     down.disconnect();
+  });
+});
+
+describe('StreamTail', () => {
+  it('does not skip entries added between polls (regression: "$" must be pinned once)', async () => {
+    const stream = `stream:umbrella-tail-${opaque()}`;
+    await redis.xadd(stream, '*', 'n', 'before-start');
+    const tail = new StreamTail(redis, stream, { blockMs: 10 });
+    const seen: string[] = [];
+    expect(await tail.poll((e) => seen.push(e.fields.n ?? ''))).toBe(0);
+    await redis.xadd(stream, '*', 'n', 'a');
+    await redis.xadd(stream, '*', 'n', 'b');
+    await tail.poll((e) => seen.push(e.fields.n ?? ''));
+    await redis.xadd(stream, '*', 'n', 'c');
+    await tail.poll((e) => seen.push(e.fields.n ?? ''));
+    expect(seen).toEqual(['a', 'b', 'c']);
+    await redis.del(stream);
+  });
+});
+
+describe('TtlCache', () => {
+  it('stores values under its prefix with a TTL and rejects unsafe prefixes', async () => {
+    const cache = new TtlCache(redis, 'ent:test-product:');
+    const key = opaque();
+    await cache.set(key, 'v', 5_000);
+    expect(await cache.get(key)).toBe('v');
+    expect(await redis.pttl(`ent:test-product:${key}`)).toBeGreaterThan(4_000);
+    await cache.del(key);
+    expect(await cache.get(key)).toBeNull();
+    expect(() => new TtlCache(redis, 'ent:*')).toThrow('invalid cache prefix');
   });
 });

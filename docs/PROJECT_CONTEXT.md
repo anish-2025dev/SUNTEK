@@ -122,10 +122,12 @@ recorded here and, where it departs from V4, in an ADR.
 
 ## 5. What is built
 
-| Sprint | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                           | Status        |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD                                                                                                                                                                                                     | PR #1 → `dev` |
-| 1      | `umbrella_db` migrations 0002–0006 (identity schema, catalog, hierarchy, RBAC, subscriptions, events, append-only/agreement/last-owner triggers, 15-table role-scoped RLS, grants); operator API: ES256 admin auth bound to MFA sessions, idempotency, product catalog/plans/telemetry metrics, 1-form onboarding (encrypted PII, hashed one-time owner invite), single-toggle state machine, legal hold, history, audit, atomic quota counters | PR → `dev`    |
+| Sprint | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                           | Status               |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD                                                                                                                                                                                                     | PR #1 → `dev`        |
+| 1      | `umbrella_db` migrations 0002–0006 (identity schema, catalog, hierarchy, RBAC, subscriptions, events, append-only/agreement/last-owner triggers, 15-table role-scoped RLS, grants); operator API: ES256 admin auth bound to MFA sessions, idempotency, product catalog/plans/telemetry metrics, 1-form onboarding (encrypted PII, hashed one-time owner invite), single-toggle state machine, legal hold, history, audit, atomic quota counters | PR → `dev`           |
+| 2      | identity-api (OIDC PKCE `S256`, ES256 JWKS, TOTP MFA, refresh-family rotation, revocation) and gateway (signed assertions, `X-Auth-*` stripping, revocation cache); ADR 0009                                                                                                                                                                                                                                                                    | PR #3 merged → `dev` |
+| 3      | Outbox relay + janitor, Valkey streams and consumer dedupe, signed entitlement leases and `@suntek/entitlement-guard` (R-5 grace, D19), signed outbound webhooks with SSRF guard (migration 0008), SDK pack/publish; ADR 0010                                                                                                                                                                                                                   | PR → `dev`           |
 
 See [`docs/roadmap.md`](roadmap.md) for the sprint plan.
 
@@ -156,6 +158,16 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 - DPDP Act 2023 consent and data-principal rights requirements (legal input needed).
 - Final retention periods (compliance review).
 - OCI tenancy, compartment and Vault details (needed in Sprint 7).
+
+**Decided by the architect under ambiguity** (safest reversible default; owner may override):
+
+| Date       | Decision                                                                                                                                     | Where                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 2026-12-03 | R-5 grace applies only when the umbrella is **unreachable**; a fresh `suspended`/`read_only` snapshot is enforced at once (D19 vs V4 gate 4) | `plans/sprint-3-events-entitlements-webhooks.md` A1 |
+| 2026-12-03 | After the 24 h grace: read-only lock (reads continue if the last verified state allowed them; all writes 503)                                | same, A2                                            |
+| 2026-12-03 | GitHub Packages needs the owner scope: publish as `@anish-2025dev/suntek-<name>`; consumers alias them back to `@suntek/*`                   | same, A3                                            |
+| 2026-12-03 | Route risk defaults: GET = read, other methods = **high** unless a route is explicitly allow-listed as low-risk                              | same, E5                                            |
+| 2026-12-03 | `/oauth2/authorize` and the code exchange apply the same MFA and organization-status rules as interactive sign-in (found by tests)           | ADR 0009 §6                                         |
 
 ## 8. Working agreement (owner, 2026-12-03)
 

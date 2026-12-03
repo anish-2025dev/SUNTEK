@@ -1,10 +1,11 @@
 import { LocalSecretProvider } from '@suntek/crypto-kit';
-import { JwtVerifier } from '@suntek/key-signer';
+import { JwtVerifier, LocalEs256Signer } from '@suntek/key-signer';
 import { connectRedis, ReplayCache } from '@suntek/redis-kit';
 import { AssertionVerifier } from '@suntek/service-assertion';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { closeDatabases, createDatabases } from './db/database.js';
+import { parsePeers } from './modules/entitlements/peers.js';
 
 const config = loadConfig(process.env);
 const dbs = createDatabases(config);
@@ -24,21 +25,48 @@ const redis =
   config.SERVICE_ASSERTION_MODE === 'required' && config.UMBRELLA_REDIS_URL !== undefined
     ? await connectRedis({ url: config.UMBRELLA_REDIS_URL, name: 'umbrella-api' })
     : undefined;
+type Jwks = ConstructorParameters<typeof JwtVerifier>[0];
+const peerList = parsePeers(config.PEER_SERVICES_JSON, config.GATEWAY_ISSUER);
+const peers = new Map(peerList.map((p) => [p.issuer, p.productKey]));
 const serviceAssertions =
   redis && config.GATEWAY_ISSUER !== undefined && config.GATEWAY_JWKS_JSON !== undefined
     ? new AssertionVerifier({
-        verifier: new JwtVerifier(
-          JSON.parse(config.GATEWAY_JWKS_JSON) as ConstructorParameters<typeof JwtVerifier>[0],
-        ),
-        issuers: [config.GATEWAY_ISSUER],
+        trusted: [
+          {
+            issuer: config.GATEWAY_ISSUER,
+            verifier: new JwtVerifier(JSON.parse(config.GATEWAY_JWKS_JSON) as Jwks),
+          },
+          ...peerList.map((p) => ({ issuer: p.issuer, verifier: new JwtVerifier(p.jwks as Jwks) })),
+        ],
         audience: 'umbrella-api',
         replay: new ReplayCache(redis, 'umbrella'),
       })
     : undefined;
-const app = await buildApp({ config, dbs, adminAuth, secrets, serviceAssertions });
+const lease =
+  config.UMBRELLA_LEASE_KEY_PEM !== undefined && config.UMBRELLA_LEASE_KID !== undefined
+    ? {
+        signer: await LocalEs256Signer.fromPkcs8Pem(
+          config.UMBRELLA_LEASE_KID,
+          config.UMBRELLA_LEASE_KEY_PEM.replace(/\\n/g, '\n'),
+        ),
+        issuer: config.UMBRELLA_LEASE_ISSUER,
+        ttlSeconds: config.ENTITLEMENT_LEASE_TTL_SECONDS,
+      }
+    : undefined;
+const app = await buildApp({
+  config,
+  dbs,
+  adminAuth,
+  secrets,
+  serviceAssertions,
+  lease,
+  peers,
+  webhookAllowPrivateTargets: config.WEBHOOK_ALLOW_PRIVATE_TARGETS,
+});
 if (!serviceAssertions)
   app.log.warn('service assertions disabled: direct (non-gateway) calls accepted');
 if (!adminAuth) app.log.warn('operator auth not configured: /v1/admin routes will return 401');
+if (!lease) app.log.warn('lease key not configured: entitlement resolve will return 503');
 if (!secrets) app.log.warn('field encryption not configured: onboarding will return 503');
 
 let closing = false;
