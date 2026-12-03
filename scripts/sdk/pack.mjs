@@ -34,6 +34,8 @@ const SDK = [
   'redis-kit',
   'crypto-kit',
   'tenant-db',
+  'db-migrate',
+  'worker-kit',
 ];
 const root = new URL('../../', import.meta.url).pathname;
 const out = join(root, '.sdk-dist');
