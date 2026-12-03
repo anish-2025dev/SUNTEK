@@ -1,7 +1,7 @@
 import type { ColumnType, Generated } from 'kysely';
 import type { ActorKind, ReasonCategory, SubscriptionState } from '@suntek/contracts';
 
-/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0008. */
+/** Kysely table types for umbrella_db, keyed "schema.table". Mirrors migrations 0001–0010. */
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type BigintString = ColumnType<
@@ -165,6 +165,24 @@ export interface RolesTable {
   role_key: string;
   display_name: string;
   is_system: Generated<boolean>;
+  mfa_required: Generated<boolean>;
+  owner_only: Generated<boolean>;
+  catalog_id: string | null;
+  retired_at: Timestamp | null;
+}
+
+export interface PermissionsTable {
+  permission_key: string;
+  description: string;
+  product_id: string | null;
+  owner_only: Generated<boolean>;
+}
+
+export interface RolePermissionsTable {
+  organization_id: string;
+  product_id: string;
+  role_id: string;
+  permission_key: string;
 }
 
 export interface MembershipRolesTable {
@@ -188,6 +206,9 @@ export interface OrganizationMembershipsTable {
   is_primary_billing: Generated<boolean>;
   membership_version: ColumnType<string, string | number | undefined, string | number>;
   created_at: CreatedAt;
+  is_admin: Generated<boolean>;
+  invited_by: string | null;
+  updated_at: Timestamp | null;
 }
 
 export interface PlatformAdminSessionsTable {
@@ -224,6 +245,17 @@ export interface ProductsTable {
   created_at: CreatedAt;
   updated_at: Generated<Date>;
   active_manifest_id: string | null;
+  active_access_catalog_id: string | null;
+}
+
+/** Operator-pinned product access catalogs (migration 0010, append-only). */
+export interface ProductAccessCatalogsTable {
+  catalog_id: Generated<string>;
+  product_id: string;
+  catalog: unknown;
+  catalog_sha256: Buffer;
+  created_by: string;
+  created_at: CreatedAt;
 }
 
 /** Operator-pinned product UI manifests (migration 0009, append-only). */
@@ -345,6 +377,8 @@ export interface BranchesTable {
   status: Generated<'active' | 'inactive' | 'closed'>;
   address_ciphertext: Buffer | null;
   created_at: CreatedAt;
+  version: ColumnType<string, string | number | undefined, string | number>;
+  updated_at: Timestamp | null;
 }
 
 export interface InvitesTable {
@@ -526,6 +560,9 @@ export interface Database {
   'umbrella.products': ProductsTable;
   'umbrella.product_plans': ProductPlansTable;
   'umbrella.product_manifests': ProductManifestsTable;
+  'umbrella.product_access_catalogs': ProductAccessCatalogsTable;
+  'umbrella.permissions': PermissionsTable;
+  'umbrella.role_permissions': RolePermissionsTable;
   'umbrella.product_agreements': ProductAgreementsTable;
   'umbrella.agreement_acceptances': AgreementAcceptancesTable;
   'umbrella.telemetry_metric_catalog': TelemetryMetricCatalogTable;
