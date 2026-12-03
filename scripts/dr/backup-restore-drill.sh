@@ -22,14 +22,14 @@ $COMPOSE exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -c "drop database 
 age -d -i "$WORK/drill.key" "$WORK/backup.dump.age" | $COMPOSE exec -T postgres pg_restore -U postgres --no-owner -d "$RESTORED" --exit-on-error
 
 echo "verify"
-q='select string_agg(n.nspname || '"'"'.'"'"' || c.relname || '"'"':'"'"' || c.relrowsecurity || c.relforcerowsecurity, '"'"','"'"' order by 1)
+q='select string_agg(n.nspname || '"'"'.'"'"' || c.relname || '"'"':'"'"' || c.relrowsecurity || c.relforcerowsecurity, '"'"','"'"' order by n.nspname, c.relname)
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where c.relkind in ('"'"'r'"'"','"'"'p'"'"') and n.nspname in ('"'"'umbrella'"'"','"'"'identity'"'"','"'"'public'"'"')'
 SRC="$($COMPOSE exec -T postgres psql -U postgres -d "$DB" -Atc "$q")"
 DST="$($COMPOSE exec -T postgres psql -U postgres -d "$RESTORED" -Atc "$q")"
 MIG_SRC="$($COMPOSE exec -T postgres psql -U postgres -d "$DB" -Atc 'select string_agg(version||checksum, $$,$$ order by version) from public.schema_migrations')"
 MIG_DST="$($COMPOSE exec -T postgres psql -U postgres -d "$RESTORED" -Atc 'select string_agg(version||checksum, $$,$$ order by version) from public.schema_migrations')"
-$COMPOSE exec -T postgres psql -U postgres -c "drop database \"$RESTORED\"" >/dev/null
+[[ -n "${DRILL_KEEP:-}" ]] || $COMPOSE exec -T postgres psql -U postgres -c "drop database \"$RESTORED\"" >/dev/null
 if [[ "$SRC" != "$DST" || "$MIG_SRC" != "$MIG_DST" || -z "$MIG_SRC" ]]; then
   echo "restore verification FAILED" >&2
   exit 1

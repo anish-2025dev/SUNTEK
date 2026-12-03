@@ -121,11 +121,25 @@ recorded here and, where it departs from V4, in an ADR.
 
 ## 5. What is built
 
-| Sprint | Scope                                                                                                                                                                                                                                       | Status      |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD | In progress |
+| Sprint | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                           | Status        |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD                                                                                                                                                                                                     | PR #1 → `dev` |
+| 1      | `umbrella_db` migrations 0002–0006 (identity schema, catalog, hierarchy, RBAC, subscriptions, events, append-only/agreement/last-owner triggers, 15-table role-scoped RLS, grants); operator API: ES256 admin auth bound to MFA sessions, idempotency, product catalog/plans/telemetry metrics, 1-form onboarding (encrypted PII, hashed one-time owner invite), single-toggle state machine, legal hold, history, audit, atomic quota counters | PR → `dev`    |
 
 See [`docs/roadmap.md`](roadmap.md) for the sprint plan.
+
+### Sprint 1 notes
+
+- Operator tokens are verified against `IDENTITY_JWKS_JSON` until identity-api (Sprint 2) serves JWKS;
+  every request also checks the live, MFA-verified `platform_admin_sessions` row, so revocation is
+  immediate. Without auth configuration every `/v1/admin/*` route fails closed with 401; staging,
+  demo and production refuse to start without it.
+- Mutations need `Idempotency-Key`. The record commits with the business writes, so failures leave
+  nothing behind; a replay returns the stored body (one-time secrets such as the invite token are
+  redacted to `null`).
+- The owner invite token is returned once (response body only), stored as SHA-256 and expires after
+  7 days. Email delivery arrives with the notification service (Sprint 2).
+- `consumeQuota` (atomic conditional upsert) is ready for the entitlement guard (Sprint 3).
 
 ## 6. Deployment state
 

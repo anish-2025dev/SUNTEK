@@ -4,4 +4,3 @@ rules:
   info-license: off
   operation-4xx-response: off
   no-empty-servers: off
-  security-defined: off

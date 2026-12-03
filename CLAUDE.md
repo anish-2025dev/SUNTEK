@@ -164,3 +164,5 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never pick TypeScript 7 (native) while `typescript-eslint` peers require `<6.1`; check peer ranges before bumping the compiler.
 - Never ship `npm`/`corepack` or a package manager in runtime images; use distroless non-root runtimes and scan with Trivy `--ignore-unfixed`.
 - Never let integration tests rotate cluster-global role passwords: reuse configured passwords so dev/E2E databases on the same server keep working.
+- Never let an FK violation on a tenant-scoped bookkeeping insert (idempotency record) surface as a 400: an unknown tenant must be a 404, so map it at the insert site.
+- Never write `string_agg(... order by 1)` expecting column order: inside an aggregate `1` is a constant, so ordering is arbitrary; order by explicit columns.
