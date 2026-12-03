@@ -560,7 +560,7 @@ describe('single-toggle subscription state machine', () => {
 
   it('changes state atomically: subscription, history, audit and outbox in one transaction', async () => {
     const s = await onboarded();
-    const res = await toggle(s.url, sa, { toState: 'read_only', expectedVersion: 1 });
+    const res = await toggle(s.url, sa, { targetState: 'read_only', expectedVersion: 1 });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
       previousState: 'active',
@@ -606,7 +606,7 @@ describe('single-toggle subscription state machine', () => {
         'grace_period',
         'read_only',
         'suspended',
-      ].map((toState) => toggle(s.url, sa, { toState, expectedVersion: 1 })),
+      ].map((toState) => toggle(s.url, sa, { targetState: toState, expectedVersion: 1 })),
     );
     const codes = results.map((r) => r.statusCode).sort();
     expect(codes.filter((c) => c === 200)).toHaveLength(1);
@@ -633,8 +633,8 @@ describe('single-toggle subscription state machine', () => {
   it('replays an idempotent toggle without a second transition', async () => {
     const s = await onboarded();
     const key = newKey();
-    const first = await toggle(s.url, sa, { toState: 'grace_period', expectedVersion: 1 }, key);
-    const again = await toggle(s.url, sa, { toState: 'grace_period', expectedVersion: 1 }, key);
+    const first = await toggle(s.url, sa, { targetState: 'grace_period', expectedVersion: 1 }, key);
+    const again = await toggle(s.url, sa, { targetState: 'grace_period', expectedVersion: 1 }, key);
     expect(first.statusCode).toBe(200);
     expect(again.statusCode).toBe(200);
     expect(again.headers['idempotent-replayed']).toBe('true');
@@ -648,18 +648,18 @@ describe('single-toggle subscription state machine', () => {
 
   it('rejects invalid transitions and routes purge to the two-person workflow', async () => {
     const s = await onboarded();
-    const same = await toggle(s.url, sa, { toState: 'active', expectedVersion: 1 });
+    const same = await toggle(s.url, sa, { targetState: 'active', expectedVersion: 1 });
     expect(same.json().error).toMatchObject({
       code: 'INVALID_TRANSITION',
       details: { reason: 'SAME_STATE' },
     });
-    const toTrial = await toggle(s.url, sa, { toState: 'trial', expectedVersion: 1 });
+    const toTrial = await toggle(s.url, sa, { targetState: 'trial', expectedVersion: 1 });
     expect(toTrial.statusCode).toBe(409);
 
     expect(
-      (await toggle(s.url, sa, { toState: 'deactivated', expectedVersion: 1 })).statusCode,
+      (await toggle(s.url, sa, { targetState: 'deactivated', expectedVersion: 1 })).statusCode,
     ).toBe(200);
-    const purge = await toggle(s.url, sa, { toState: 'archived_deleted', expectedVersion: 2 });
+    const purge = await toggle(s.url, sa, { targetState: 'archived_deleted', expectedVersion: 2 });
     expect(purge.json().error).toMatchObject({
       code: 'INVALID_TRANSITION',
       details: { reason: 'PURGE_WORKFLOW_REQUIRED' },
@@ -672,7 +672,10 @@ describe('single-toggle subscription state machine', () => {
     });
     expect(hold.statusCode).toBe(200);
     expect(hold.json()).toMatchObject({ legalHold: true, version: 3 });
-    const blocked = await toggle(s.url, sa, { toState: 'archived_deleted', expectedVersion: 3 });
+    const blocked = await toggle(s.url, sa, {
+      targetState: 'archived_deleted',
+      expectedVersion: 3,
+    });
     expect(blocked.json().error.code).toBe('LEGAL_HOLD_ACTIVE');
     expect(
       await count(
@@ -692,7 +695,7 @@ describe('single-toggle subscription state machine', () => {
   it('billing_ops: commercial only, cannot deactivate, cannot lift a security suspension', async () => {
     const s = await onboarded();
     const sec = await toggle(s.url, bo, {
-      toState: 'suspended',
+      targetState: 'suspended',
       expectedVersion: 1,
       reasonCategory: 'security',
     });
@@ -700,25 +703,25 @@ describe('single-toggle subscription state machine', () => {
       code: 'FORBIDDEN',
       details: { reason: 'BILLING_OPS_COMMERCIAL_ONLY' },
     });
-    const deact = await toggle(s.url, bo, { toState: 'deactivated', expectedVersion: 1 });
+    const deact = await toggle(s.url, bo, { targetState: 'deactivated', expectedVersion: 1 });
     expect(deact.json().error.details.reason).toBe('DEACTIVATION_REQUIRES_SUPER_ADMIN');
 
     expect(
       (
         await toggle(s.url, sa, {
-          toState: 'suspended',
+          targetState: 'suspended',
           expectedVersion: 1,
           reasonCategory: 'security',
           reasonCode: 'FRAUD_REVIEW',
         })
       ).statusCode,
     ).toBe(200);
-    const lift = await toggle(s.url, bo, { toState: 'active', expectedVersion: 2 });
+    const lift = await toggle(s.url, bo, { targetState: 'active', expectedVersion: 2 });
     expect(lift.json().error.details.reason).toBe('PROTECTED_SUSPENSION');
     expect(
       (
         await toggle(s.url, sa, {
-          toState: 'active',
+          targetState: 'active',
           expectedVersion: 2,
           reasonCategory: 'security',
         })
@@ -726,7 +729,7 @@ describe('single-toggle subscription state machine', () => {
     ).toBe(200);
 
     const forbidden = await toggle(s.url, await t.token(auditor), {
-      toState: 'read_only',
+      targetState: 'read_only',
       expectedVersion: 3,
     });
     expect(forbidden.statusCode).toBe(403);
@@ -736,7 +739,9 @@ describe('single-toggle subscription state machine', () => {
     const s = await onboarded();
     let v = 1;
     for (const toState of ['read_only', 'active', 'grace_period', 'active']) {
-      expect((await toggle(s.url, sa, { toState, expectedVersion: v })).statusCode).toBe(200);
+      expect(
+        (await toggle(s.url, sa, { targetState: toState, expectedVersion: v })).statusCode,
+      ).toBe(200);
       v++;
     }
     const p1 = await t.call('GET', `${s.url}/history?limit=3`, { token: sa });
@@ -755,7 +760,7 @@ describe('single-toggle subscription state machine', () => {
     const unknown = await toggle(
       `/v1/admin/organizations/${crypto.randomUUID()}/subscriptions/${s.productKey}`,
       sa,
-      { toState: 'read_only', expectedVersion: 1 },
+      { targetState: 'read_only', expectedVersion: 1 },
     );
     expect(unknown.statusCode).toBe(404);
   });

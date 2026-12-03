@@ -231,7 +231,7 @@ export async function changeSubscriptionState(
       }
       const decision = decideTransition({
         from: sub.state,
-        to: input.toState,
+        to: input.targetState,
         actorKind: 'platform_admin',
         adminRole: actor.role,
         currentCategory: sub.state_reason_category,
@@ -241,11 +241,11 @@ export async function changeSubscriptionState(
       if (!decision.ok) {
         throw new AppError(decision.code, 'Subscription state change is not allowed', {
           productKey: params.productKey,
-          details: { from: sub.state, to: input.toState, reason: decision.reason },
+          details: { from: sub.state, to: input.targetState, reason: decision.reason },
         });
       }
       const dates = datesForState(
-        input.toState,
+        input.targetState,
         {
           graceDays: sub.grace_days,
           readOnlyDays: sub.read_only_days,
@@ -260,7 +260,7 @@ export async function changeSubscriptionState(
         },
       );
       const updated = await repo.updateSubscription(trx, sub.subscription_id, sub.version, {
-        state: input.toState,
+        state: input.targetState,
         state_reason_code: input.reasonCode,
         state_reason_category: input.reasonCategory,
         changed_by: actor.identityId,

@@ -19,7 +19,7 @@ export type NewSubscriptionInput = z.infer<typeof newSubscriptionSchema>;
 
 export const changeStateBody = z
   .object({
-    toState: z.enum(SUBSCRIPTION_STATES),
+    targetState: z.enum(SUBSCRIPTION_STATES),
     expectedVersion: z.number().int().positive(),
     reasonCode: z.string().regex(REASON_CODE),
     reasonCategory: z.enum(REASON_CATEGORIES),
