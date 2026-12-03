@@ -223,6 +223,43 @@ export interface ProductsTable {
   offline_lease_max_seconds: Generated<number>;
   created_at: CreatedAt;
   updated_at: Generated<Date>;
+  active_manifest_id: string | null;
+}
+
+/** Operator-pinned product UI manifests (migration 0009, append-only). */
+export interface ProductManifestsTable {
+  manifest_id: Generated<string>;
+  product_id: string;
+  manifest: unknown;
+  manifest_sha256: Buffer;
+  created_by: string;
+  created_at: CreatedAt;
+}
+
+export interface ProductAgreementsTable {
+  agreement_id: Generated<string>;
+  product_id: string;
+  agreement_key: string;
+  version: number;
+  status: Generated<'draft' | 'published' | 'retired'>;
+  immutable_object_key: string;
+  body_sha256: Buffer;
+  published_at: Timestamp | null;
+  created_by: string;
+  created_at: CreatedAt;
+}
+
+/** Append-only owner sign-offs. */
+export interface AgreementAcceptancesTable {
+  acceptance_id: Generated<string>;
+  organization_id: string;
+  product_id: string;
+  agreement_id: string;
+  accepted_by: string;
+  accepted_as: 'owner' | 'authorized_signatory';
+  accepted_at: CreatedAt;
+  accepted_sha256: Buffer;
+  evidence_ref: string | null;
 }
 
 export interface ProductPlansTable {
@@ -283,6 +320,9 @@ export interface OrganizationsTable {
   status: Generated<'pending' | 'active' | 'suspended' | 'closed'>;
   created_at: CreatedAt;
   login_code: string | null;
+  version: ColumnType<string, string | number | undefined, string | number>;
+  status_reason_code: string | null;
+  status_changed_at: Timestamp | null;
 }
 
 export interface BranchesTable {
@@ -472,6 +512,9 @@ export interface Database {
   'umbrella.membership_roles': MembershipRolesTable;
   'umbrella.products': ProductsTable;
   'umbrella.product_plans': ProductPlansTable;
+  'umbrella.product_manifests': ProductManifestsTable;
+  'umbrella.product_agreements': ProductAgreementsTable;
+  'umbrella.agreement_acceptances': AgreementAcceptancesTable;
   'umbrella.telemetry_metric_catalog': TelemetryMetricCatalogTable;
   'umbrella.customers': CustomersTable;
   'umbrella.legal_entities': LegalEntitiesTable;
