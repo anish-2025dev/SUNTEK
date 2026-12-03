@@ -10,6 +10,23 @@ export const SUBSCRIPTION_STATES = [
 ] as const;
 export type SubscriptionState = (typeof SUBSCRIPTION_STATES)[number];
 
+/**
+ * Allowed single-toggle transitions (V4 §5). Shared so the console offers exactly what Umbrella
+ * accepts; the server still decides (roles, legal hold, reason categories). `archived_deleted` is
+ * terminal and reachable only through the purge workflow.
+ */
+export const SUBSCRIPTION_TRANSITIONS: Readonly<
+  Record<SubscriptionState, readonly SubscriptionState[]>
+> = {
+  trial: ['active', 'grace_period', 'read_only', 'suspended', 'deactivated'],
+  active: ['grace_period', 'read_only', 'suspended', 'deactivated'],
+  grace_period: ['active', 'read_only', 'suspended', 'deactivated'],
+  read_only: ['active', 'suspended', 'deactivated'],
+  suspended: ['active', 'read_only', 'deactivated'],
+  deactivated: ['active', 'archived_deleted'],
+  archived_deleted: [],
+};
+
 /** ADR 0007. */
 export const REASON_CATEGORIES = [
   'commercial',
