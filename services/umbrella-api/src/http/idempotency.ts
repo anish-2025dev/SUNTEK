@@ -4,6 +4,7 @@ import pg from 'pg';
 import { z } from 'zod';
 import { AppError } from '@suntek/contracts';
 import { constantTimeEqual, sha256 } from '@suntek/crypto-kit';
+import { setTenantContext } from '@suntek/tenant-db';
 import type { Database } from '@suntek/umbrella-db';
 
 const KEY = /^[A-Za-z0-9_-]{16,128}$/;
@@ -50,6 +51,11 @@ export interface IdempotencyScope {
   key: string;
   fingerprint: Buffer;
   ttlHours?: number;
+  /**
+   * Tenant role (RLS-bound): sets the transaction-local tenant context to `organizationId` before
+   * anything else runs in the transaction.
+   */
+  tenantContext?: boolean;
 }
 
 export interface IdempotentOutcome<T> {
@@ -78,6 +84,10 @@ export async function runIdempotent<T>(
 ): Promise<IdempotentResult<T>> {
   const ttl = scope.ttlHours ?? DEFAULT_TTL_HOURS;
   return db.transaction().execute(async (trx) => {
+    if (scope.tenantContext) {
+      if (scope.organizationId === null) throw new Error('tenantContext requires an organization');
+      await setTenantContext(trx, scope.organizationId);
+    }
     const base = trx.insertInto('umbrella.idempotency_records').values({
       organization_id: scope.organizationId,
       scope_key: scope.scope,

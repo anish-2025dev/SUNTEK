@@ -48,6 +48,8 @@ alter table umbrella.organization_memberships add column is_admin boolean not nu
 alter table umbrella.organization_memberships add column invited_by uuid
   references identity.identities (identity_id) on delete restrict;
 alter table umbrella.organization_memberships add column updated_at timestamptz;
+-- Org-local label an admin gives a member (encrypted; AAD = membership id). Never global identity data.
+alter table umbrella.organization_memberships add column display_name_ciphertext bytea;
 
 -- 3. Branch versioning for optimistic concurrency and ordered branch events.
 alter table umbrella.branches add column version bigint not null default 1 check (version > 0);
@@ -144,6 +146,17 @@ end $$;
 revoke all on function umbrella.revoke_member_sessions(uuid, text) from public;
 grant execute on function umbrella.revoke_member_sessions(uuid, text) to umbrella_tenant_svc;
 
+-- Member directory for tenant admins: the current organization's members with encrypted contact
+-- fields only (decrypted and masked by umbrella-api). Owner's privileges, security_barrier, scoped
+-- to the transaction-local tenant context; the tenant role gets nothing else from `identity`.
+create view umbrella.member_directory with (security_barrier = true) as
+  select m.membership_id, m.organization_id, m.identity_id,
+         i.email_ciphertext, i.phone_ciphertext, (i.phone_verified_at is not null) as phone_verified
+    from umbrella.organization_memberships m
+    join identity.identities i on i.identity_id = m.identity_id
+   where m.organization_id = nullif(current_setting('app.current_organization_id', true), '')::uuid;
+grant select on umbrella.member_directory to umbrella_tenant_svc;
+
 -- 6. Row-level security and grants.
 alter table umbrella.product_access_catalogs enable row level security;
 alter table umbrella.product_access_catalogs force row level security;
@@ -162,8 +175,8 @@ grant insert on umbrella.branches to umbrella_tenant_svc;
 grant update (display_name, status, address_ciphertext, version, updated_at) on umbrella.branches
   to umbrella_tenant_svc;
 grant insert on umbrella.organization_memberships to umbrella_tenant_svc;
-grant update (status, is_admin, membership_version, updated_at) on umbrella.organization_memberships
-  to umbrella_tenant_svc;
+grant update (status, is_admin, membership_version, updated_at, display_name_ciphertext)
+  on umbrella.organization_memberships to umbrella_tenant_svc;
 grant insert, delete on umbrella.membership_roles to umbrella_tenant_svc;
 grant update (membership_version, updated_at) on umbrella.organization_memberships to umbrella_control_svc;
 grant update (updated_at) on umbrella.organization_memberships to umbrella_auth_svc;

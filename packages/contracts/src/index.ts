@@ -5,3 +5,4 @@ export * from './redaction.js';
 export * from './pagination.js';
 export * from './entitlements.js';
 export * from './manifest.js';
+export * from './access.js';

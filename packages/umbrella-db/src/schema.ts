@@ -209,6 +209,17 @@ export interface OrganizationMembershipsTable {
   is_admin: Generated<boolean>;
   invited_by: string | null;
   updated_at: Timestamp | null;
+  display_name_ciphertext: Buffer | null;
+}
+
+/** Tenant-scoped member directory view (migration 0010): encrypted contact fields only. */
+export interface MemberDirectoryView {
+  membership_id: string;
+  organization_id: string;
+  identity_id: string;
+  email_ciphertext: Buffer | null;
+  phone_ciphertext: Buffer | null;
+  phone_verified: boolean;
 }
 
 export interface PlatformAdminSessionsTable {
@@ -562,6 +573,7 @@ export interface Database {
   'umbrella.product_manifests': ProductManifestsTable;
   'umbrella.product_access_catalogs': ProductAccessCatalogsTable;
   'umbrella.permissions': PermissionsTable;
+  'umbrella.member_directory': MemberDirectoryView;
   'umbrella.role_permissions': RolePermissionsTable;
   'umbrella.product_agreements': ProductAgreementsTable;
   'umbrella.agreement_acceptances': AgreementAcceptancesTable;
