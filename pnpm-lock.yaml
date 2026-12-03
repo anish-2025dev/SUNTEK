@@ -151,6 +151,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/worker-kit: {}
+
   services/gateway-bff:
     dependencies:
       '@suntek/contracts':
@@ -237,6 +239,9 @@ importers:
       '@suntek/umbrella-db':
         specifier: workspace:*
         version: link:../../packages/umbrella-db
+      '@suntek/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
       kysely:
         specifier: ^0.29.9
         version: 0.29.9
@@ -298,6 +303,42 @@ importers:
       '@suntek/entitlement-guard':
         specifier: workspace:*
         version: link:../../packages/entitlement-guard
+
+  services/webhook-dispatcher:
+    dependencies:
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@suntek/crypto-kit':
+        specifier: workspace:*
+        version: link:../../packages/crypto-kit
+      '@suntek/http-kit':
+        specifier: workspace:*
+        version: link:../../packages/http-kit
+      '@suntek/redis-kit':
+        specifier: workspace:*
+        version: link:../../packages/redis-kit
+      '@suntek/tenant-db':
+        specifier: workspace:*
+        version: link:../../packages/tenant-db
+      '@suntek/umbrella-db':
+        specifier: workspace:*
+        version: link:../../packages/umbrella-db
+      '@suntek/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      pino:
+        specifier: ^10.4.0
+        version: 10.4.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

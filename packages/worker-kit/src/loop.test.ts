@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorDelay, jitter, PollingLoop } from '../../src/loop.js';
+import { errorDelay, jitter, PollingLoop } from './loop.js';
 
 describe('polling loop', () => {
   it('jitters within ±20 %', () => {

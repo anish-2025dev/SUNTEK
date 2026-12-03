@@ -14,6 +14,7 @@
     "@suntek/redis-kit": "workspace:*",
     "@suntek/tenant-db": "workspace:*",
     "@suntek/umbrella-db": "workspace:*",
+    "@suntek/worker-kit": "workspace:*",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
     "pino": "^10.4.0",

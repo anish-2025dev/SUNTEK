@@ -5,9 +5,8 @@ import { connectRedis } from '@suntek/redis-kit';
 import { createDb, createPool } from '@suntek/tenant-db';
 import type { Database } from '@suntek/umbrella-db';
 import { loadConfig } from './config.js';
-import { startHealthServer } from './health.js';
+import { PollingLoop, startHealthServer } from '@suntek/worker-kit';
 import { runJanitor } from './janitor.js';
-import { PollingLoop } from './loop.js';
 import { OutboxRelay } from './relay.js';
 
 const config = loadConfig(process.env);
