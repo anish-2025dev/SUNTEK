@@ -65,6 +65,12 @@ jobs:
         run: |
           pnpm -r --filter "./packages/*" build
           node scripts/sdk/pack.mjs
+      - name: Vendored SDK checksums are reproducible (product repos pin SHA256SUMS)
+        run: |
+          node scripts/sdk/vendor.mjs "$RUNNER_TEMP/vendor-a"
+          node scripts/sdk/vendor.mjs "$RUNNER_TEMP/vendor-b"
+          diff "$RUNNER_TEMP/vendor-a/vendor/suntek-sdk/SHA256SUMS" "$RUNNER_TEMP/vendor-b/vendor/suntek-sdk/SHA256SUMS"
+          (cd "$RUNNER_TEMP/vendor-a/vendor/suntek-sdk" && sha256sum -c --quiet SHA256SUMS)
 
   db-migrations-and-rls:
     runs-on: ubuntu-24.04

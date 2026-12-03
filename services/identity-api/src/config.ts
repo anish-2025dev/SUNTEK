@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isLoopbackUrl } from './sms/sms.js';
 
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const csv = z.string().transform((v) =>
@@ -40,8 +41,12 @@ export const configSchema = z
     SUNTEK_DATA_KEYS: z.string().min(1),
     SUNTEK_ACTIVE_DATA_KEY: z.string().min(1),
     SUNTEK_LOOKUP_KEY: z.string().min(1),
-    /** `console`: in-memory dev sender that logs nothing sensitive (dev/test only). */
-    SMS_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+    /**
+     * `console`: in-memory dev sender that logs nothing sensitive (dev/test only).
+     * `sink`: POSTs codes to `SMS_SINK_URL` on loopback for end-to-end tests (development/test only).
+     */
+    SMS_PROVIDER: z.enum(['console', 'sink', 'msg91']).default('console'),
+    SMS_SINK_URL: z.url().optional(),
     MSG91_AUTH_KEY: z.string().min(8).optional(),
     MSG91_TEMPLATE_ID: z.string().min(4).optional(),
   })
@@ -53,6 +58,16 @@ export const configSchema = z
         path: ['SMS_PROVIDER'],
         message: 'console provider not allowed',
       });
+    }
+    if (c.SMS_PROVIDER === 'sink') {
+      const local = c.APP_ENV === 'development' || c.APP_ENV === 'test';
+      if (!local || !c.SMS_SINK_URL || !isLoopbackUrl(c.SMS_SINK_URL)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_SINK_URL'],
+          message: 'sink needs development/test and a loopback http URL',
+        });
+      }
     }
     if (deployed && !c.COOKIE_SECURE) {
       ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'must be true' });

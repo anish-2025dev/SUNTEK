@@ -64,7 +64,12 @@ export async function workspace(
         displayName: org.display_name,
         status: org.status,
       },
-      member: { membershipId: m.membershipId, isOwner: m.isOwner, mfa: m.mfa },
+      member: {
+        membershipId: m.membershipId,
+        isOwner: m.isOwner,
+        isAdmin: m.isAdmin,
+        mfa: m.mfa,
+      },
       products: products.map((p) => {
         const maintenance = p.product_status === 'maintenance' || p.maintenance_mode;
         const agreementPending = pendingByProduct.has(p.product_id);

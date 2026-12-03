@@ -76,3 +76,37 @@
     border-bottom: 1px solid var(--st-border);
   }
 }
+.shell-muted {
+  color: var(--st-text-muted, #5b6472);
+}
+.shell-subnav {
+  display: flex;
+  gap: var(--st-space-4);
+  margin-bottom: var(--st-space-4);
+}
+.shell-subnav a[aria-current='page'] {
+  font-weight: 600;
+  color: var(--st-primary);
+}
+.shell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--st-space-2);
+  margin: var(--st-space-4) 0;
+}
+.shell-tag {
+  display: inline-block;
+  padding: 0 var(--st-space-2);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  font-size: 0.875em;
+  text-transform: capitalize;
+}
+.shell-tag--active {
+  border-color: var(--st-success, #1f7a3d);
+}
+.shell-tag--suspended,
+.shell-tag--closed,
+.shell-tag--removed {
+  border-color: var(--st-danger, #b42318);
+}

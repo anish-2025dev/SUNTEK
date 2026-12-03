@@ -2,13 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { AppError, EVENT_TYPES, membershipActivatedV1 } from '@suntek/contracts';
 import { encryptField, lookupHash, sha256 } from '@suntek/crypto-kit';
-import { appendAudit, appendOutbox } from '@suntek/umbrella-db';
+import { appendAudit, appendOutbox, fieldAad } from '@suntek/umbrella-db';
 import type { IdentityDeps } from '../../deps.js';
 import { enforceLimits, limiterKey } from '../../security/limits.js';
 import { hashPassword, passwordProblems, verifyPassword } from '../../security/passwords.js';
 
 const INVALID = () => new AppError('NOT_FOUND', 'Invitation is invalid or has expired');
-export const emailAad = (identityId: string) => `identity.identities.email:${identityId}`;
+export const emailAad = fieldAad.identityEmail;
 
 async function liveInvite(deps: IdentityDeps, token: string) {
   return deps.db

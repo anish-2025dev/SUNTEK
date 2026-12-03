@@ -150,6 +150,7 @@ export const sessionsRevokedV1 = z
       'logout_everywhere',
       'refresh_reuse',
       'membership_removed',
+      'membership_suspended',
       'organization_suspended',
       'identity_disabled',
       'admin_disabled',
@@ -171,6 +172,54 @@ export const membershipActivatedV1 = z
   .strict();
 export type MembershipActivatedV1 = z.infer<typeof membershipActivatedV1>;
 
+/** Branch created, renamed, deactivated or closed (plan A6). Products keep a `branch_refs` projection. */
+export const branchChangedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    branchId: z.uuid(),
+    branchKey: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/),
+    status: z.enum(['active', 'inactive', 'closed']),
+    version,
+    changedAt: at,
+  })
+  .strict();
+export type BranchChangedV1 = z.infer<typeof branchChangedV1>;
+
+/**
+ * A member was provisioned, changed (admin flag, roles, status) or removed. Identifiers only: products
+ * re-resolve access by `membershipVersion` and link their own records (e.g. HRS employees).
+ */
+export const memberChangedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    membershipId: z.uuid(),
+    change: z.enum([
+      'provisioned',
+      'roles_changed',
+      'admin_changed',
+      'suspended',
+      'reactivated',
+      'removed',
+    ]),
+    status: z.enum(['invited', 'active', 'suspended', 'removed']),
+    membershipVersion: version,
+    /** Caller-supplied correlation (e.g. an HRS employee id) for self-service provisioning. */
+    correlationId: z.uuid().nullable(),
+    changedAt: at,
+  })
+  .strict();
+export type MemberChangedV1 = z.infer<typeof memberChangedV1>;
+
+export const accessCatalogActivatedV1 = z
+  .object({
+    productId: z.uuid(),
+    productKey,
+    catalogId: z.uuid(),
+    activatedAt: at,
+  })
+  .strict();
+export type AccessCatalogActivatedV1 = z.infer<typeof accessCatalogActivatedV1>;
+
 export const EVENT_TYPES = {
   subscriptionStateChanged: 'subscription.state_changed.v1',
   subscriptionLegalHoldChanged: 'subscription.legal_hold_changed.v1',
@@ -184,6 +233,9 @@ export const EVENT_TYPES = {
   productStatusChanged: 'product.status_changed.v1',
   sessionsRevoked: 'identity.sessions_revoked.v1',
   membershipActivated: 'identity.membership_activated.v1',
+  branchChanged: 'organization.branch_changed.v1',
+  memberChanged: 'organization.member_changed.v1',
+  accessCatalogActivated: 'product.access_catalog_activated.v1',
 } as const;
 
 /**

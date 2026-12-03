@@ -18,9 +18,19 @@ export async function withTenant<DB, T>(
 ): Promise<T> {
   if (!isUuid(organizationId)) throw new Error('withTenant requires a UUID organization id');
   return db.transaction().execute(async (trx) => {
-    await sql`select set_config('app.current_organization_id', ${organizationId}, true)`.execute(
-      trx,
-    );
+    await setTenantContext(trx, organizationId);
     return fn(trx);
   });
+}
+
+/**
+ * Sets the transaction-local RLS tenant context on a transaction the caller already opened (for
+ * helpers that own the transaction, such as idempotent command runners).
+ */
+export async function setTenantContext<DB>(
+  trx: Transaction<DB>,
+  organizationId: string,
+): Promise<void> {
+  if (!isUuid(organizationId)) throw new Error('setTenantContext requires a UUID organization id');
+  await sql`select set_config('app.current_organization_id', ${organizationId}, true)`.execute(trx);
 }

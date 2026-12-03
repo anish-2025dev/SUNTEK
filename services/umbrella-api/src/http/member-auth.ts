@@ -11,6 +11,10 @@ export interface MemberPrincipal {
   membershipId: string;
   sid: string;
   isOwner: boolean;
+  /** Organization admin (runs branches, members and product roles; not owners or other admins). */
+  isAdmin: boolean;
+  /** Current membership version (optimistic concurrency for member self-changes). */
+  membershipVersion: number;
   /** Second factor in this session (gateway `mfa` claim from the token's `amr`). */
   mfa: boolean;
 }
@@ -49,6 +53,7 @@ export function createMemberGuard(tenant: Kysely<Database>): MemberGuard {
           'm.membership_id',
           'm.identity_id',
           'm.is_owner',
+          'm.is_admin',
           'm.membership_version',
           'm.status as membership_status',
           's.identity_status',
@@ -74,6 +79,8 @@ export function createMemberGuard(tenant: Kysely<Database>): MemberGuard {
       membershipId: row.membership_id,
       sid,
       isOwner: row.is_owner,
+      isAdmin: row.is_admin,
+      membershipVersion,
       mfa: a.claims.mfa === true,
     };
   };
@@ -87,6 +94,18 @@ export function member(req: FastifyRequest): MemberPrincipal {
 /** Step-up for legally binding actions (plan B4): organization owner in an MFA session. */
 export function requireOwnerWithMfa(m: MemberPrincipal): void {
   if (!m.isOwner) throw new AppError('FORBIDDEN', 'Only an organization owner can do this');
+  if (!m.mfa) {
+    throw new AppError('FORBIDDEN', 'Sign in with your second factor to do this', {
+      details: { reason: 'mfa_required' },
+    });
+  }
+}
+
+/** Organization administration: an owner or admin in an MFA session (Q-8). */
+export function requireAdminWithMfa(m: MemberPrincipal): void {
+  if (!m.isOwner && !m.isAdmin) {
+    throw new AppError('FORBIDDEN', 'Only organization owners and admins can do this');
+  }
   if (!m.mfa) {
     throw new AppError('FORBIDDEN', 'Sign in with your second factor to do this', {
       details: { reason: 'mfa_required' },

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CircuitBreaker } from '../../src/circuit-breaker.js';
 import { loadConfig } from '../../src/config.js';
 import { isForbiddenInbound, isSafePath } from '../../src/proxy.js';
-import { defaultRoutes, matchRoute } from '../../src/routes-table.js';
+import { defaultRoutes, matchRoute, productRoutes, upstreamUrl } from '../../src/routes-table.js';
 
 describe('circuit breaker', () => {
   it('opens after the threshold, allows one half-open probe, and closes on success', () => {
@@ -88,5 +88,60 @@ describe('config', () => {
         IDENTITY_JWKS_URL: 'http://id/jwks',
       }),
     ).toThrow(/IDENTITY_JWKS_URL/);
+  });
+});
+
+describe('product routes (PRODUCT_ROUTES)', () => {
+  const base = {
+    GATEWAY_REDIS_URL: 'redis://localhost:6379',
+    IDENTITY_ISSUER: 'http://id',
+    IDENTITY_JWKS_URL: 'http://id/jwks',
+    IDENTITY_UPSTREAM_URL: 'http://id',
+    UMBRELLA_UPSTREAM_URL: 'http://umb',
+    GATEWAY_ISSUER: 'http://gw',
+    GATEWAY_ASSERTION_KEY_PEM: 'x'.repeat(120),
+    GATEWAY_ASSERTION_KID: 'k1',
+  };
+
+  it('parses a strict, unique product list and defaults to none', () => {
+    expect(loadConfig(base).PRODUCT_ROUTES).toEqual([]);
+    const ok = loadConfig({
+      ...base,
+      PRODUCT_ROUTES: '[{"productKey":"suntek-hrs","upstream":"http://hrs:4400"}]',
+    });
+    expect(ok.PRODUCT_ROUTES).toEqual([{ productKey: 'suntek-hrs', upstream: 'http://hrs:4400' }]);
+    for (const bad of [
+      'not json',
+      '{}',
+      '[{"productKey":"Bad Key","upstream":"http://x"}]',
+      '[{"productKey":"suntek-hrs","upstream":"nope"}]',
+      '[{"productKey":"suntek-hrs","upstream":"http://x","extra":1}]',
+      '[{"productKey":"a-b","upstream":"http://x"},{"productKey":"a-b","upstream":"http://y"}]',
+    ]) {
+      expect(() => loadConfig({ ...base, PRODUCT_ROUTES: bad })).toThrow(/PRODUCT_ROUTES/);
+    }
+  });
+
+  it('mounts each product under /v1/p/{key}/ and rewrites to /v1/ for the product', () => {
+    const routes = [
+      ...defaultRoutes({ console: 'c', shell: 's' }),
+      ...productRoutes([{ productKey: 'suntek-hrs', upstream: 'http://hrs' }], 's'),
+    ];
+    const r = matchRoute(routes, '/v1/p/suntek-hrs/employees');
+    expect(r).toMatchObject({
+      upstream: 'product:suntek-hrs',
+      tokenAudience: 's',
+      assertionAudience: 'suntek-hrs-api',
+      requiredClaims: ['sid', 'org_id', 'membership_version'],
+    });
+    if (!r) throw new Error('no route');
+    expect(upstreamUrl(r, '/v1/p/suntek-hrs/employees?cursor=a')).toBe('/v1/employees?cursor=a');
+    // Internal product routes can never be addressed through the gateway.
+    expect(upstreamUrl(r, '/v1/p/suntek-hrs/_internal/x')).toBe('/v1/_internal/x');
+    expect(matchRoute(routes, '/v1/p/suntek-hrsx/employees')).toBeNull();
+    expect(matchRoute(routes, '/v1/p/suntek-hrs')).toBeNull();
+    const me = matchRoute(routes, '/v1/me/workspace');
+    if (!me) throw new Error('no route');
+    expect(upstreamUrl(me, '/v1/me/workspace')).toBe('/v1/me/workspace');
   });
 });

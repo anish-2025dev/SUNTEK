@@ -14,5 +14,10 @@ Read `docs/plans/sprint-2-identity-gateway.md` §8 and ADR 0009 before changing 
   real socket: `inject()`/`fetch()` normalise dot segments.
 - Upstream calls: timeout, no redirects, response size cap, per-upstream circuit breaker; never
   retry non-idempotent requests. 504 `UPSTREAM_TIMEOUT` / 503 when the circuit is open.
-- New product routes: add a `protected` entry with the product API's assertion audience, and make
-  that API verify assertions (`requireServiceAssertions` pattern in umbrella-api).
+- First-party products are data, not code (plan sprint-5 A4): `PRODUCT_ROUTES` JSON
+  `[{productKey, upstream}]` mounts `/v1/p/{productKey}/…` with shell tokens (`sid`, `org_id`,
+  `membership_version` required) and assertion audience `{productKey}-api`. The prefix is rewritten to
+  `/v1/`, so users can never reach a product's `/_internal`, `/_umbrella` or health routes; the
+  assertion binds the rewritten path. Unknown products → 404. Each product has its own upstream and
+  circuit breaker, so a product outage never affects other routes. Entitlements and permissions are
+  enforced by the product (`entitlement-guard`, `access-context`), never by the gateway.

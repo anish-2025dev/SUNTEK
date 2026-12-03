@@ -17,6 +17,12 @@ importers:
       '@redocly/cli':
         specifier: ^2.87.0
         version: 2.87.0
+      '@suntek/access-context':
+        specifier: workspace:*
+        version: link:packages/access-context
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
       '@suntek/crypto-kit':
         specifier: workspace:*
         version: link:packages/crypto-kit
@@ -29,6 +35,9 @@ importers:
       '@suntek/redis-kit':
         specifier: workspace:*
         version: link:packages/redis-kit
+      '@suntek/service-assertion':
+        specifier: workspace:*
+        version: link:packages/service-assertion
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
@@ -148,6 +157,18 @@ importers:
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/access-context:
+    dependencies:
+      '@suntek/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@suntek/key-signer':
+        specifier: workspace:*
+        version: link:../key-signer
+      '@suntek/service-assertion':
+        specifier: workspace:*
+        version: link:../service-assertion
 
   packages/auth-client: {}
 

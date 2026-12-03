@@ -31,6 +31,7 @@ docker run -d --name identity-api --network host \
   -e IDENTITY_SIGNING_KEY_PEM -e IDENTITY_SIGNING_KID \
   -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
   -e ALLOWED_ORIGINS="$GW,$SHELL_ORIGIN,$CONSOLE_ORIGIN" -e COOKIE_SECURE=true \
+  -e SMS_PROVIDER=sink -e SMS_SINK_URL=http://127.0.0.1:4620/sms \
   "suntek/identity-api:$TAG" >/dev/null
 docker run -d --name gateway-bff --network host \
   -e APP_ENV=test -e PORT=4300 -e LOG_LEVEL=info \
@@ -38,6 +39,7 @@ docker run -d --name gateway-bff --network host \
   -e IDENTITY_UPSTREAM_URL="$ID" -e UMBRELLA_UPSTREAM_URL=http://127.0.0.1:4100 \
   -e GATEWAY_ISSUER="$GW" -e GATEWAY_ASSERTION_KEY_PEM -e GATEWAY_ASSERTION_KID \
   -e ALLOWED_ORIGINS="$GW,$SHELL_ORIGIN,$CONSOLE_ORIGIN" \
+  -e PRODUCT_ROUTES='[{"productKey":"e2e-stub","upstream":"http://127.0.0.1:4613"}]' \
   "suntek/gateway-bff:$TAG" >/dev/null
 docker run -d --name outbox-relay --network host \
   -e APP_ENV=test -e PORT=4400 -e LOG_LEVEL=info -e WORKER_DB_URL -e UMBRELLA_REDIS_URL="$REDIS_URL" \
@@ -90,3 +92,4 @@ emit E2E_OPERATOR_TOTP_URI "$(operator "$E2E_ADMIN_EMAIL")"
 emit E2E_EVENTS_TOTP_URI "$(operator "$E2E_EVENTS_ADMIN_EMAIL")"
 emit E2E_SHELL_TOTP_URI "$(operator "$E2E_SHELL_ADMIN_EMAIL")"
 emit E2E_CONSOLE_TOTP_URI "$(operator "$E2E_CONSOLE_ADMIN_EMAIL")"
+emit E2E_ORG_TOTP_URI "$(operator "$E2E_ORG_ADMIN_EMAIL")"

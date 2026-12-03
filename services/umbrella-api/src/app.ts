@@ -8,6 +8,8 @@ import { createAdminGuard, type AdminAuthOptions } from './http/admin-auth.js';
 import { createMemberGuard } from './http/member-auth.js';
 import { requireServiceAssertions } from './http/service-assertion.js';
 import type { IObjectStore } from '@suntek/object-store';
+import { accessRoutes } from './modules/access/routes.js';
+import { accessCatalogRoutes } from './modules/access-catalogs/routes.js';
 import { agreementRoutes } from './modules/agreements/routes.js';
 import { auditRoutes } from './modules/audit/routes.js';
 import { entitlementRoutes } from './modules/entitlements/routes.js';
@@ -15,6 +17,7 @@ import type { LeaseIssuer } from './modules/entitlements/service.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { meRoutes } from './modules/me/routes.js';
 import { manifestRoutes } from './modules/manifests/routes.js';
+import { orgAdminRoutes } from './modules/org-admin/routes.js';
 import { organizationRoutes } from './modules/organizations/routes.js';
 import type { RevocationSink } from './modules/organizations/service.js';
 import { productRoutes } from './modules/products/routes.js';
@@ -93,12 +96,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
   await app.register(subscriptionRoutes(adminDeps));
   await app.register(manifestRoutes(adminDeps));
+  await app.register(accessCatalogRoutes(adminDeps));
   await app.register(agreementRoutes({ ...adminDeps, objectStore: deps.objectStore }));
+  const memberGuard = createMemberGuard(deps.dbs.tenant);
   await app.register(
-    meRoutes({
+    meRoutes({ tenant: deps.dbs.tenant, guard: memberGuard, objectStore: deps.objectStore }),
+  );
+  await app.register(
+    orgAdminRoutes({
       tenant: deps.dbs.tenant,
-      guard: createMemberGuard(deps.dbs.tenant),
-      objectStore: deps.objectStore,
+      control: deps.dbs.control,
+      secrets: deps.secrets,
+      revocations: deps.revocations,
+      guard: memberGuard,
     }),
   );
   await app.register(auditRoutes(adminDeps));
@@ -107,6 +117,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...adminDeps,
       secrets: deps.secrets,
       allowPrivateTargets: deps.webhookAllowPrivateTargets ?? false,
+    }),
+  );
+  await app.register(
+    accessRoutes({
+      control: deps.dbs.control,
+      tenant: deps.dbs.tenant,
+      peers: deps.peers ?? new Map(),
+      secrets: deps.secrets,
     }),
   );
   await app.register(

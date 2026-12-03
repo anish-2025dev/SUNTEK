@@ -243,7 +243,12 @@ describe('workspace', () => {
     const before = await call(m, 'GET', '/v1/me/workspace');
     expect(before.statusCode).toBe(200);
     const ws = before.json();
-    expect(ws.member).toMatchObject({ membershipId: m.membershipId, isOwner: true, mfa: true });
+    expect(ws.member).toMatchObject({
+      membershipId: m.membershipId,
+      isOwner: true,
+      isAdmin: false,
+      mfa: true,
+    });
     expect(ws.products).toHaveLength(1);
     expect(ws.products[0]).toMatchObject({
       productKey: hrs.productKey,

@@ -8,6 +8,28 @@ const csv = z.string().transform((v) =>
     .filter((s) => s.length > 0),
 );
 
+const productRoutes = z
+  .string()
+  .default('[]')
+  .transform((raw, ctx) => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'invalid JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z
+      .array(
+        z
+          .object({ productKey: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/), upstream: z.url() })
+          .strict(),
+      )
+      .max(50)
+      .refine((a) => new Set(a.map((p) => p.productKey)).size === a.length, 'duplicate productKey'),
+  );
+
 export const configSchema = z
   .object({
     APP_ENV: z
@@ -33,6 +55,8 @@ export const configSchema = z
     ALLOWED_ORIGINS: csv.default([]),
     CONSOLE_AUDIENCE: z.string().min(3).default('umbrella-console'),
     SHELL_AUDIENCE: z.string().min(3).default('umbrella-shell'),
+    /** First-party product APIs: `[{"productKey":"suntek-hrs","upstream":"http://hrs-api:4400"}]`. */
+    PRODUCT_ROUTES: productRoutes,
     UPSTREAM_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(10_000),
   })
   .superRefine((c, ctx) => {
