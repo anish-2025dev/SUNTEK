@@ -168,6 +168,12 @@ products. The migration is expand-only, and the previous API version ignores the
   while beta and the shell keep working, read-only and suspended states, org switch in the same
   document, org suspension → session revoked), ADR 0012. Local E2E needs `pnpm db:migrate` and
   freshly built service images; stale ones gave misleading 404/500 responses.
+- 2026-12-03 4b-2: `apps/umbrella-console-web`, console edge site, `e2e/umbrella-console.spec.ts`
+  (UI-only: register product + plan + activate, agreement upload/publish/view as text, onboarding
+  with the invite shown once, two tabs racing on one subscription → 409 → reconcile → applied,
+  history, webhook secret shown once and rotated, audit filtered by org, org suspension, sign-out),
+  ADR 0013. The transition table moved to `@suntek/contracts` so the console and the server share it.
+  **Sprint 4 (U1–U5) complete.**
 
 ## 8. Sprint 4b execution design (analysed 2026-12-03, before coding)
 

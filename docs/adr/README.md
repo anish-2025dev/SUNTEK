@@ -18,3 +18,4 @@ supersede it with a new ADR instead of editing it.
 | [0010](0010-entitlement-leases-peers-webhooks.md)       | Entitlement leases, peer trust, signed webhooks            | Accepted |
 | [0011](0011-console-shell-control-plane.md)             | Operator control APIs, pinned manifests, agreements, shell | Accepted |
 | [0012](0012-shell-product-loading-and-edge.md)          | Shell product loading with SRI, isolation and the edge     | Accepted |
+| [0013](0013-operator-console-commands.md)               | Operator console: idempotent commands, 409 reconciliation  | Accepted |

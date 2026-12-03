@@ -317,7 +317,7 @@ India billing adapter Razorpay.
 
 | Gate                                  | Status                                                                                      | Evidence                                                             |
 | ------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1 Product outage isolation            | ⏳ Sprint 5/7                                                                               | —                                                                    |
+| 1 Product outage isolation            | 🟡 UI isolation ✅ Sprint 4 (down/tampered product UI → isolated card); planes Sprint 5/7   | `e2e/workspace-shell.spec.ts`                                        |
 | 2 Two-tenant RLS (pooled + workers)   | 🟡 Umbrella tables done (Sprint 1); product DBs Sprint 5                                    | `services/umbrella-api/tests/integration/db/umbrella-schema.test.ts` |
 | 3 Concurrent toggles 1×200 / N×409    | ✅ Sprint 1                                                                                 | `tests/integration/api/admin-api.test.ts` ("parallel toggles")       |
 | 4 Stale entitlement fails closed      | ✅ Sprint 3 (D19); Sprint 4 adds org-suspended, agreement-pending and maintenance denials   | `packages/entitlement-guard` tests, `api/entitlements.test.ts`       |
