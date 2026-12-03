@@ -1,0 +1,162 @@
+# CLAUDE.md / AGENTS.md
+
+This file is the authoritative engineering constitution for the **Suntek Multi-Product SaaS Ecosystem** (`suntek-ecosystem`). All human engineers and AI coding agents MUST follow these rules without exception.
+
+---
+
+## 1. Project Purpose & Canonical Architecture
+
+Suntek is a **multi-tenant, multi-product B2B SaaS ecosystem** governed by a single **Umbrella Control Plane** and **Shared Identity/OIDC Platform (`ES256`)**, supporting both:
+
+1. **First-Party Integrated SaaS Products** (e.g., `Suntek-HRS`, `HealthOS / Suntek-OPR`, and future Retail/Manufacturing apps) sharing a unified customer workspace shell with real-time entitlement enforcement.
+2. **Standalone / External Apps** (desktop POS, mobile, external web apps) integrating via OIDC Authorization Code + PKCE (`S256`), signed short-lived Entitlement Leases, and HMAC-signed webhooks.
+
+**Core Architectural Mandate:** Correctness, strict tenant & product blast-radius isolation, individual/org privacy, scalability before implementation, and automated proof via CI come **before** feature speed.
+
+---
+
+## 2. Modular Navigation Map (Read Before Touching Any Domain)
+
+Do not read the entire repo or guess conventions. Always inspect the relevant specification before editing:
+
+| Area                        | Canonical Reference                                            | Focus                                                                               |
+| :-------------------------- | :------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
+| **Master Architecture**     | `docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf` | End-to-end HLD/LLD, DDL, security model, SLOs, portability                          |
+| **Decisions (ADRs)**        | `docs/adr/README.md`                                           | Approved departures, trade-offs, and invariants                                     |
+| **Control Plane & Billing** | `services/umbrella-api/AGENTS.md`                              | Product catalog, 7-state toggle, agreements, Razorpay/Stripe webhooks               |
+| **Identity & Gateway**      | `services/identity-api/AGENTS.md`                              | OIDC PKCE `S256`, `ES256` Vault/HSM JWKS, multi-tab refresh, mTLS assertions        |
+| **Suntek-HRS**              | `products/suntek-hrs/AGENTS.md`                                | Payroll (`BigInt`), statutory rules, attendance/geofence, leaves                    |
+| **HealthOS (OPR)**          | `products/healthos/AGENTS.md`                                  | OPD/IPD queues, clinical/lab/pharmacy, isolated Patient Portal & WhatsApp           |
+| **Shared Packages**         | `packages/AGENTS.md`                                           | Acyclic SDKs (`contracts`, `tenant-db`, `entitlement-guard`, `telemetry-sdk`, `ui`) |
+| **Security & Standards**    | `docs/standards/README.md`                                     | Threat models, PII redaction, error codes, migration rules                          |
+| **Public Audit Records**    | `docs/audit/`                                                  | Versioned verification gates, concurrency/RLS audit logs                            |
+
+---
+
+## 3. Mandatory Protocol BEFORE Changing Anything
+
+Never jump straight into edits. Before creating or modifying any code, config, or schema, follow this 5-step sequence:
+
+1. **Read Actual Code & Specs First:** Read `docs/architecture/`, relevant ADRs, `packages/contracts/`, and every file you intend to change. Never assume behavior from memory or filenames.
+2. **Map Blast Radius:** Identify all callers, DB foreign keys, PostgreSQL RLS policies, Redis keys/streams, Outbox consumers, background workers, and UI bundles affected.
+3. **Scalability & Performance Check (Mandatory Before Coding):** Explicitly verify and design for:
+   - **Data Growth & Indexing:** Expected row growth and access paths. Every multi-tenant query MUST be backed by a composite index starting with `(organization_id, ...)` or `(product_id, organization_id, ...)`. Verify hot queries with `EXPLAIN ANALYZE`.
+   - **Pagination:** Use **keyset (cursor) pagination** on all growing lists (`audit_events`, `patients`, `employees`, `invoices`, `outbox_events`). Deep `OFFSET` scans and unbounded `SELECT *` queries are forbidden.
+   - **Lock & Transaction Duration:** Keep PostgreSQL transactions short. **NEVER hold row locks (`FOR UPDATE`) or open DB transactions across network I/O** (HTTP, Redis, Vault/HSM signing, S3/OCI uploads, SMS/WhatsApp, or webhooks).
+   - **Primary Keys & Index Locality:** Use PostgreSQL 18 native **`uuidv7()`** (RFC 9562) on high-write time-ordered/append tables (`sessions`, `outbox_events`, `audit_events`, `subscription_history`, `payment_events`, `webhook_deliveries`) to prevent B-tree page splits.
+   - **Backpressure & Bounded Execution:** Every outbound HTTP call, worker batch, queue consumer, and health check MUST define timeouts, bounded batch sizes, exponential backoff + jitter, circuit breakers, and dead-letter handling.
+   - **N+1 & Pool Safety:** Eliminate N+1 queries; configure bounded PostgreSQL connection pools (`max` sized per container); never cache per-tenant PII in shared cross-tenant memory without tenant-scoped keys.
+4. **Write Short Plan & Confirm Critical Changes:** Before coding anything touching authentication/cryptography, RLS/migrations, subscription states, billing/payroll math, or destructive lifecycle/purge jobs, list the exact files/migrations to change, rollback plan, and test plan, and confirm ambiguous business rules.
+5. **Expand-and-Contract Migrations:** Database migrations MUST be forward-only and backward-compatible with the currently running API version (`add nullable / backfill / constraint NOT VALID -> VALIDATE CONSTRAINT / switch code / drop old`). Never run destructive drops or table-rewriting locks inline with live traffic.
+
+---
+
+## 4. Non-Negotiable Architecture, Security & Code Rules
+
+### Isolation & Tenancy
+
+- **Isolated Product Planes:** Umbrella (`umbrella_db`), Identity, `Suntek-HRS` (`hrs_db`), `HealthOS` (`opr_db`), and future products MUST keep separate PostgreSQL databases, separate DB credentials, separate API/worker runtimes, separate Redis ACL namespaces, and separate storage buckets/prefixes.
+- **Zero Cross-Product Coupling:** Zero cross-DB foreign keys, zero cross-product SQL joins, zero direct imports between `products/*`. Cross-plane workflows communicate strictly via versioned HTTP (`mTLS` + signed assertions) or Outbox/Redis Streams contracts.
+- **Zero-Bypass PostgreSQL RLS:** Every tenant-owned table MUST use `ENABLE + FORCE ROW LEVEL SECURITY` scoped by `organization_id = NULLIF(current_setting('app.current_organization_id', true), '')::uuid` via transaction-local `set_config(..., true)`. Runtime roles MUST be `NOSUPERUSER NOBYPASSRLS NOCREATEROLE` and MUST NOT own tables. **NEVER** create an `app.rls_bypass` GUC or session-level `SET`.
+- **Least-Privilege Role Separation:** Tenant self-service queries (`umbrella_tenant_svc`, `suntek_app`) are strictly RLS-bound; Umbrella cross-org control tasks run under separate least-privilege control-plane DB roles (`umbrella_control_svc`, `umbrella_auth_svc`, `umbrella_worker_svc`) on non-PII tables only.
+
+### Identity, Cryptography & Gateway Trust
+
+- **HSM-Portable Cryptography (`ES256`):** Standardize on ECDSA P-256 (`ES256`) so private signing keys remain non-exportable inside **OCI Vault** and **Azure Key Vault (`EC-HSM`)**. Reject `alg=none` and algorithm substitution. Maintain overlap rotation (`kid`) in `/.well-known/jwks.json`.
+- **Short-Lived Tokens & Authoritative Revocation:** Access tokens (`5–15m` TTL) MUST carry `iss`, `sub` (opaque), `aud`, `sid`, `jti`, `org_id`, `membership_version`, `iat`, `nbf`, `exp`. Redis `revoked:sid:*` TTL MUST exceed `max_access_ttl + clock_skew + safety_margin`.
+- **RFC 9700 Multi-Tab Safe Refresh:** Pair browser Web Locks (`navigator.locks` + `BroadcastChannel`) single-flight coordination with server-side family rotation and replay revocation.
+- **Gateway -> Downstream Trust:** Downstream APIs MUST verify mTLS caller identity + short-lived `ES256` assertion (`<= 30s`, `aud`, `jti` replay guard, method, path, body SHA-256) and strip client-supplied `X-Auth-*` headers.
+- **No Sensitive Data in URLs:** Never place bearer tokens, invite secrets, OTPs, or PII in URL paths or query parameters (POST bodies or opaque headers only).
+- **Identity vs Contact vs Patient:** Phone/email are mutable verified contact attributes, not immutable identities. Patient Portal (`apps/patient-portal-web`) has its own OIDC client, audience, cookie, and bundle — zero staff/admin UI code and never auto-merge patients by phone number alone.
+
+### Entitlements, Outbox & Lifecycle
+
+- **Single-Toggle ACID State Machine:** Subscriptions move atomically inside `SELECT ... FOR UPDATE` checking `expectedVersion` (`409 VERSION_CONFLICT`), writing `subscriptions` + `subscription_history` + `audit_events` + `outbox_events` in one transaction.
+- **Fail-Closed Mutations & Worker Commits:** Stale/unreachable entitlement snapshots fail closed (`403`/`503`) on all mutating endpoints and background worker commits.
+- **Non-Blocking Outbox & Redis Streams:** Outbox Relay leases batches with `FOR UPDATE SKIP LOCKED`, commits leases, publishes outside the DB transaction using `XADD stream:umbrella-events *` (never passing UUIDs as Stream IDs), moves exhausted poison events to `'dead'`, and relies on consumer `processed_events(consumer_name, event_id)` deduplication.
+- **Legal Hold & Data Destruction:** `legal_hold = true` (or unreachable control-plane hold verification) unconditionally blocks `/_umbrella/lifecycle` purge.
+- **Dynamic Telemetry Allow-List (Zero Hardcoded Product Enums):** Never hardcode product or metric enums in ingestion validators. Enforce `.strict()` finite non-negative integer structure and validate `(product_id, metric_key)` dynamically against `telemetry_metric_catalog`.
+
+### Code Craft & Cloud Portability
+
+- **Stack & Layering:** Strict TypeScript (`noImplicitAny`, `strictNullChecks`, `exactOptionalPropertyTypes`), Node `22 LTS`, React `19`, PostgreSQL `18`, Redis `7.4`/Valkey. Backend modules follow `routes (Zod schema) -> service (domain logic & transactions) -> repository (parameterized SQL)`.
+- **Exact Money & Time:** Money MUST use `bigint` minor units (paise) or PostgreSQL `NUMERIC` (decimal/string in JS) — **zero floats**. Timestamps MUST use UTC `timestamptz`.
+- **Cloud Adapter Isolation:** Domain code MUST use `IObjectStore`, `ISigner`, `ISecretProvider`, `IPaymentGateway`, and `IEventTransport`. Documented OCI Object Storage S3 quirks (`requestChecksumCalculation: "WHEN_REQUIRED"`, OCI native lifecycle policies, fixed CORS) stay encapsulated inside the adapter.
+- **Standard Error Envelope:** All HTTP errors MUST return `{ error: { code, message, retryable, details }, requestId }`.
+
+---
+
+## 5. Mandatory Testing Policy (All Features, Zero Exceptions)
+
+No feature, API route, worker, UI workflow, or bug fix is complete until all relevant tests below exist, run cleanly against real engines (not mocked security boundaries), and pass **after the final edit**:
+
+1. **Unit Tests (`Vitest`):** Domain rules, state transitions, quota math, `BigInt` payroll/invoice math, signature & HMAC validation, telemetry PII blockers, Zod schemas.
+2. **Migration, Trigger & Schema Tests (`PostgreSQL 18`):** Fresh migration run from scratch verifying constraints, `uuidv7()` keys, append-only triggers (`subscription_history`, `audit_events`, `payment_events`, `legal_hold_history`, published `product_agreements`), `guard_last_active_owner`, and zero cross-product FKs.
+3. **Tenant Isolation / RLS Negative Tests (Every Tenant Module):** Test Tenant A vs Tenant B for `SELECT`, `INSERT`, `UPDATE`, `DELETE`, cross-tenant composite FK rejection, missing `app.current_organization_id` fail-closed behavior, and connection pool reuse hygiene.
+4. **Concurrency & Idempotency Tests (Parallel `Promise.all`):** Parallel subscription toggles with same `expectedVersion` (`200` + `409`), quota contention (`organization_quota_counters`), atomic OTP attempt cap/lockout, duplicate outbox/webhook `event_id` idempotency, and concurrent refresh rotation.
+5. **Contract & Security Integration Tests (`Testcontainers` / Ephemeral PG+Redis+MinIO):** OpenAPI `3.1` validation, forged `X-Auth-*` rejection, OIDC PKCE `S256` validation, webhook signature/timestamp replay (`±300s`), `/_umbrella/*` plugin compliance, and break-glass grant expiry/revocation.
+6. **Failure-Mode / Chaos Tests:** Simulate Redis outage (mutations fail closed, outbox accumulates cleanly), DLQ after retries, expired offline lease locking, `legal_hold = true` purge refusal, and shutting down `suntek-hrs` with `0%` error impact on `HealthOS` / `Umbrella`.
+7. **End-to-End Tests (`Playwright`):** Critical paths across `umbrella-console-web`, `workspace-shell-web`, and isolated `patient-portal-web` (onboarding -> invite -> agreement gate -> workspace -> `read_only`/`suspended` UI & API lock -> session revocation).
+8. **Bug-Fix First Rule:** For every bug, write a failing regression test first that reproduces the bug, then fix the code and prove the test passes.
+
+---
+
+## 6. Mandatory Git Workflow & GitHub Actions CI/CD
+
+### Git Branching Rule
+
+- **Branch Strategy:** `feature/*` or `fix/*` -> `dev` -> `main` (PR only).
+- **HARD RULE — PR BASE IS ALWAYS `dev`, NEVER `main`:** Every feature/fix PR MUST specify `--base dev` (`gh pr create --base dev ...`). Direct pushes to `main` are blocked; `main` receives only promoted release PRs from `dev` after staging verification.
+- **Conventional Commits Required:** `feat(scope): ...`, `fix(scope): ...`, `perf(scope): ...`, `security(scope): ...`, `migration(scope): ...`, `test(scope): ...`, `ci(scope): ...`.
+
+### Mandatory GitHub Actions Pipeline (`.github/workflows/ci.yml`)
+
+No PR may merge to `dev` or `main` unless ALL 7 GitHub Actions gates pass cleanly (`branch protection` enforced):
+
+1. **`lint-format-typecheck`**: ESLint, Prettier `--check`, `tsc --noEmit`, dependency boundary check (banning cross-product or cyclic imports).
+2. **`unit-and-contracts`**: Full unit suite + OpenAPI `3.1` / manifest schema / event contract validation.
+3. **`db-migrations-and-rls`**: Clean `postgres:18` container; run all migrations; assert `FORCE ROW LEVEL SECURITY` on all tenant tables; run triggers & cross-tenant RLS negative suite.
+4. **`integration-and-concurrency`**: Clean Postgres `18` + Redis `7.4` + MinIO; run parallel race/idempotency tests, outbox/webhook DLQ tests, and fail-closed entitlement outage tests.
+5. **`security-and-supply-chain`**: `gitleaks` secret scan, `Semgrep` custom SAST rules (blocking raw SQL interpolation, float money, `app.rls_bypass`, client `X-Auth-*` trust, raw URL tokens), `pnpm audit --audit-level=high`, `Trivy` container scan, and SBOM generation.
+6. **`e2e-playwright`**: Boot full stack in CI and run Playwright multi-tenant & portal-isolation acceptance suite (artifacts archived on failure).
+7. **`multiarch-build-and-dr-drill`**: Build `linux/amd64,linux/arm64` Docker images cleanly; verify adapter conformance (`MinIO` / OCI / Azure emulators) and run backup (`pg_dump` + `age` encryption) -> restore verification drill.
+
+**Parity Rule:** When running checks locally before pushing, pass the exact `--all` / workspace-wide flags used in `ci.yml`. Never run a narrowed subset and report a full pass.
+
+---
+
+## 7. Anti-Patterns Strictly Prohibited
+
+- Holding PostgreSQL transactions or row locks open while making network/Redis/Vault/HTTP calls.
+- Using JavaScript `number` / float for money or local server timezone instead of UTC `timestamptz`.
+- Introducing cross-product imports, shared product DB schemas, or hardcoded product enums in Umbrella code.
+- Adding runtime `app.rls_bypass` flags, `BYPASSRLS` app DB credentials, or UI-only access controls.
+- Putting tokens, invites, secrets, or PII in URL paths, query strings, logs, or telemetry dimensions.
+- Skipping tests, weakening assertions, adding `eslint-disable` without ADR/justification, or pushing unreviewed hotfixes.
+- Executing untrusted third-party/contributor scripts with ambient network or GitHub credentials.
+
+---
+
+## 8. Self-Learning Loop & Definition of Done
+
+### Definition of Done
+
+A task is complete ONLY when:
+
+1. Scalability impact, error handling, observability (`traceId` / redacted structured logs), and rollback path are verified.
+2. New/updated automated tests cover happy paths, edge cases, tenant RLS, concurrency, and failure modes — and were executed and observed passing after the final edit.
+3. All GitHub Actions parity checks pass cleanly (`lint`, `format:check`, `typecheck`, `test`, `test:integration`, `build`).
+4. Related docs, `.env.example` placeholders, OpenAPI specs, or ADRs are updated cleanly (never commit real secrets).
+
+### Self-Learning Rule
+
+Whenever the user corrects you, or you catch a subtle bug or assumption failure: **before moving on, append a concise one-line preventive rule under `## Lessons` below** so the mistake can never recur.
+
+## Lessons
+
+- Never use `Ed25519`/`EdDSA` for KMS/Vault-backed JWT signing when targeting Azure Key Vault or OCI Vault: neither managed Vault natively supports `Ed25519`; standardize on `ES256` (`ECDSA P-256`).
+- Never pass a random UUID as a Redis Streams `XADD` message ID: Streams require monotonic `<ms>-<seq>` or `*`; let Redis assign `*` and deduplicate consumers using `event_id` in `processed_events`.
+- Never require a per-tab client `op_id` for refresh rotation without browser `navigator.locks` + `BroadcastChannel` single-flight coordination, or concurrent open tabs will false-trigger token-family revocation.
+- Never load `pgcrypto` or define duplicate unique columns (`UNIQUE(id, id)`) in PostgreSQL 18: use built-in `uuidv7()` for event/audit/session tables and `gen_random_uuid()` for entities.
+- Never place custom extension fields (like `source` or `attribution`) inside strict runtime manifests when a tool/validator rejects unknown keys; isolate metadata in dedicated sidecars or schemas.
+- Never verify partial or mocked test runs as full passes: run the exact CI command and flags locally after the final edit.
