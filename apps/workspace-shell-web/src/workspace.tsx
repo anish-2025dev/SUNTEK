@@ -9,6 +9,7 @@ import {
   type ProductRegistry,
 } from '@suntek/ui';
 import { AgreementGate } from './agreement-gate.js';
+import { canAdminister, OrganizationArea } from './org/organization.js';
 import type { Workspace, WorkspaceProduct } from './api-types.js';
 import { productGate } from './gate.js';
 import { ProductFrame } from './product-frame.js';
@@ -295,6 +296,11 @@ export function WorkspaceView({
             {workspace.products.map((p) => (
               <ProductNav key={p.productKey} product={p} />
             ))}
+            {canAdminister(workspace) ? (
+              <li>
+                <NavLink to="/org/members">Organization</NavLink>
+              </li>
+            ) : null}
           </ul>
         </nav>
         <main
@@ -310,6 +316,7 @@ export function WorkspaceView({
                 <ProductPage api={api} registry={registry} workspace={workspace} reload={reload} />
               }
             />
+            <Route path="/org/*" element={<OrganizationArea api={api} workspace={workspace} />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>
         </main>

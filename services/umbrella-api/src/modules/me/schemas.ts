@@ -25,6 +25,7 @@ export const workspaceSchema = z.object({
   member: z.object({
     membershipId: z.uuid(),
     isOwner: z.boolean(),
+    isAdmin: z.boolean(),
     mfa: z.boolean(),
   }),
   products: z.array(workspaceProductSchema),

@@ -28,7 +28,7 @@ const agreement: MemberAgreement = {
 function workspace(isOwner: boolean, mfa: boolean): Workspace {
   return {
     organization: { organizationId: 'org', displayName: 'Acme', status: 'active' },
-    member: { membershipId: 'm', isOwner, mfa },
+    member: { membershipId: 'm', isOwner, isAdmin: false, mfa },
     products: [],
     pendingAgreementCount: 1,
   };

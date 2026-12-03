@@ -15,7 +15,7 @@ export interface WorkspaceProduct {
 
 export interface Workspace {
   organization: { organizationId: string; displayName: string; status: string };
-  member: { membershipId: string; isOwner: boolean; mfa: boolean };
+  member: { membershipId: string; isOwner: boolean; isAdmin: boolean; mfa: boolean };
   products: WorkspaceProduct[];
   pendingAgreementCount: number;
 }
