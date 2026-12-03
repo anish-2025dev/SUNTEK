@@ -17,4 +17,18 @@ test.describe('umbrella-api (booted stack)', () => {
     expect(res.headers()['x-content-type-options']).toBe('nosniff');
     expect(res.headers()['cache-control']).toBe('no-store');
   });
+
+  test('operator API fails closed without a valid bearer token', async ({ request }) => {
+    for (const headers of [{}, { authorization: 'Bearer not.a.jwt' }]) {
+      const res = await request.post('/v1/admin/organizations', {
+        headers: {
+          ...headers,
+          'idempotency-key': `e2e_${crypto.randomUUID().replaceAll('-', '')}`,
+        },
+        data: {},
+      });
+      expect(res.status()).toBe(401);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('UNAUTHORIZED');
+    }
+  });
 });

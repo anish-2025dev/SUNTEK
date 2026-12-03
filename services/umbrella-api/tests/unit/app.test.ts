@@ -141,3 +141,17 @@ describe('config', () => {
     }
   });
 });
+
+describe('operator routes without configured auth', () => {
+  it('fail closed with 401 and advertise the bearer scheme in OpenAPI', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/admin/products' });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error.code).toBe('UNAUTHORIZED');
+    const spec = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    expect(spec.components.securitySchemes.adminBearer).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
+    });
+    expect(spec.paths['/v1/admin/organizations'].post.security).toEqual([{ adminBearer: [] }]);
+  });
+});

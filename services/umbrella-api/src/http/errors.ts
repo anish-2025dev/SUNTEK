@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
+import pg from 'pg';
 import { ZodError } from 'zod';
 import { AppError, toErrorEnvelope } from '@suntek/contracts';
 
@@ -29,6 +30,11 @@ export function registerErrorHandling(app: FastifyInstance): void {
           issues: error.issues.map((i) => ({ path: `/${i.path.join('/')}`, message: i.message })),
         },
       });
+    } else if (error instanceof pg.DatabaseError) {
+      appError = fromDatabaseError(error);
+      if (appError.code === 'INTERNAL' || appError.code === 'DEPENDENCY_UNAVAILABLE') {
+        req.log.error({ err: error, sqlState: error.code }, 'database error');
+      }
     } else {
       const fe = error as FastifyError;
       if (fe.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
@@ -44,4 +50,32 @@ export function registerErrorHandling(app: FastifyInstance): void {
     }
     return reply.status(appError.status).send(toErrorEnvelope(appError, req.id));
   });
+}
+
+/**
+ * Maps PostgreSQL SQLSTATEs to the envelope. Constraint names and values are never echoed: they
+ * reveal schema details and may contain user input.
+ */
+export function fromDatabaseError(error: pg.DatabaseError): AppError {
+  switch (error.code) {
+    case '23505':
+      return new AppError('CONFLICT', 'A resource with the same unique key already exists');
+    case '23503':
+      return new AppError('VALIDATION_ERROR', 'A referenced resource does not exist');
+    case '23502':
+    case '23514':
+    case '22P02':
+    case '22003':
+    case '22007':
+    case '22008':
+      return new AppError('VALIDATION_ERROR', 'Request violates a data constraint');
+    case '40001':
+    case '40P01':
+    case '55P03':
+      return new AppError('CONFLICT', 'Concurrent update; retry the request', { retryable: true });
+    case '57014':
+      return new AppError('DEPENDENCY_UNAVAILABLE', 'Database statement timed out');
+    default:
+      return new AppError('INTERNAL', 'Internal error');
+  }
 }

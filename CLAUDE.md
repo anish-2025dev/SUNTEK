@@ -19,17 +19,18 @@ Suntek is a **multi-tenant, multi-product B2B SaaS ecosystem** governed by a sin
 
 Do not read the entire repo or guess conventions. Always inspect the relevant specification before editing:
 
-| Area                        | Canonical Reference                                            | Focus                                                                               |
-| :-------------------------- | :------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
-| **Master Architecture**     | `docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf` | End-to-end HLD/LLD, DDL, security model, SLOs, portability                          |
-| **Decisions (ADRs)**        | `docs/adr/README.md`                                           | Approved departures, trade-offs, and invariants                                     |
-| **Control Plane & Billing** | `services/umbrella-api/AGENTS.md`                              | Product catalog, 7-state toggle, agreements, Razorpay/Stripe webhooks               |
-| **Identity & Gateway**      | `services/identity-api/AGENTS.md`                              | OIDC PKCE `S256`, `ES256` Vault/HSM JWKS, multi-tab refresh, mTLS assertions        |
-| **Suntek-HRS**              | `products/suntek-hrs/AGENTS.md`                                | Payroll (`BigInt`), statutory rules, attendance/geofence, leaves                    |
-| **HealthOS (OPR)**          | `products/healthos/AGENTS.md`                                  | OPD/IPD queues, clinical/lab/pharmacy, isolated Patient Portal & WhatsApp           |
-| **Shared Packages**         | `packages/AGENTS.md`                                           | Acyclic SDKs (`contracts`, `tenant-db`, `entitlement-guard`, `telemetry-sdk`, `ui`) |
-| **Security & Standards**    | `docs/standards/README.md`                                     | Threat models, PII redaction, error codes, migration rules                          |
-| **Public Audit Records**    | `docs/audit/`                                                  | Versioned verification gates, concurrency/RLS audit logs                            |
+| Area                         | Canonical Reference                                                            | Focus                                                                                           |
+| :--------------------------- | :----------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- |
+| **Master Architecture**      | `docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf`                 | End-to-end HLD/LLD, DDL, security model, SLOs, portability                                      |
+| **Project Context & Status** | `docs/PROJECT_CONTEXT.md`, `docs/architecture/V4_DIGEST.md`, `docs/roadmap.md` | Owner decisions, V4 text digest, deviation register, gate tracker, sprint status, how to resume |
+| **Decisions (ADRs)**         | `docs/adr/README.md`                                                           | Approved departures, trade-offs, and invariants                                                 |
+| **Control Plane & Billing**  | `services/umbrella-api/AGENTS.md`                                              | Product catalog, 7-state toggle, agreements, Razorpay/Stripe webhooks                           |
+| **Identity & Gateway**       | `services/identity-api/AGENTS.md`                                              | OIDC PKCE `S256`, `ES256` Vault/HSM JWKS, multi-tab refresh, mTLS assertions                    |
+| **Suntek-HRS**               | `products/suntek-hrs/AGENTS.md`                                                | Payroll (`BigInt`), statutory rules, attendance/geofence, leaves                                |
+| **HealthOS (OPR)**           | `products/healthos/AGENTS.md`                                                  | OPD/IPD queues, clinical/lab/pharmacy, isolated Patient Portal & WhatsApp                       |
+| **Shared Packages**          | `packages/AGENTS.md`                                                           | Acyclic SDKs (`contracts`, `tenant-db`, `entitlement-guard`, `telemetry-sdk`, `ui`)             |
+| **Security & Standards**     | `docs/standards/README.md`                                                     | Threat models, PII redaction, error codes, migration rules                                      |
+| **Public Audit Records**     | `docs/audit/`                                                                  | Versioned verification gates, concurrency/RLS audit logs                                        |
 
 ---
 
@@ -164,3 +165,5 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never pick TypeScript 7 (native) while `typescript-eslint` peers require `<6.1`; check peer ranges before bumping the compiler.
 - Never ship `npm`/`corepack` or a package manager in runtime images; use distroless non-root runtimes and scan with Trivy `--ignore-unfixed`.
 - Never let integration tests rotate cluster-global role passwords: reuse configured passwords so dev/E2E databases on the same server keep working.
+- Never let an FK violation on a tenant-scoped bookkeeping insert (idempotency record) surface as a 400: an unknown tenant must be a 404, so map it at the insert site.
+- Never write `string_agg(... order by 1)` expecting column order: inside an aggregate `1` is a constant, so ordering is arbitrary; order by explicit columns.

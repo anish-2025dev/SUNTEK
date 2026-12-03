@@ -5,7 +5,8 @@
 > changes. The canonical architecture is
 > [`docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf`](architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf)
 > ("V4"); `CLAUDE.md` holds the engineering rules; ADRs in [`docs/adr`](adr/README.md) record every
-> deliberate departure from V4.
+> deliberate departure from V4. A complete text digest of the PDF, the deviation register and the
+> acceptance-gate tracker live in [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md).
 
 ## 1. Goal
 
@@ -121,11 +122,25 @@ recorded here and, where it departs from V4, in an ADR.
 
 ## 5. What is built
 
-| Sprint | Scope                                                                                                                                                                                                                                       | Status      |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD | In progress |
+| Sprint | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                           | Status        |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD                                                                                                                                                                                                     | PR #1 → `dev` |
+| 1      | `umbrella_db` migrations 0002–0006 (identity schema, catalog, hierarchy, RBAC, subscriptions, events, append-only/agreement/last-owner triggers, 15-table role-scoped RLS, grants); operator API: ES256 admin auth bound to MFA sessions, idempotency, product catalog/plans/telemetry metrics, 1-form onboarding (encrypted PII, hashed one-time owner invite), single-toggle state machine, legal hold, history, audit, atomic quota counters | PR → `dev`    |
 
 See [`docs/roadmap.md`](roadmap.md) for the sprint plan.
+
+### Sprint 1 notes
+
+- Operator tokens are verified against `IDENTITY_JWKS_JSON` until identity-api (Sprint 2) serves JWKS;
+  every request also checks the live, MFA-verified `platform_admin_sessions` row, so revocation is
+  immediate. Without auth configuration every `/v1/admin/*` route fails closed with 401; staging,
+  demo and production refuse to start without it.
+- Mutations need `Idempotency-Key`. The record commits with the business writes, so failures leave
+  nothing behind; a replay returns the stored body (one-time secrets such as the invite token are
+  redacted to `null`).
+- The owner invite token is returned once (response body only), stored as SHA-256 and expires after
+  7 days. Email delivery arrives with the notification service (Sprint 2).
+- `consumeQuota` (atomic conditional upsert) is ready for the entitlement guard (Sprint 3).
 
 ## 6. Deployment state
 
@@ -141,3 +156,30 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 - DPDP Act 2023 consent and data-principal rights requirements (legal input needed).
 - Final retention periods (compliance review).
 - OCI tenancy, compartment and Vault details (needed in Sprint 7).
+
+## 8. Working agreement (owner, 2026-12-03)
+
+- The owner asked for **continuous, autonomous delivery** sprint after sprint without waiting for
+  input, **never compromising on testing or scalability**. Ambiguous business rules are decided by the
+  architect with the safest reversible option and recorded here or in an ADR, never silently.
+- Every sprint is its own `feature/sprint-N-*` branch (stacked on the previous one until it merges)
+  with a PR into `dev`. The PRs are watched: CI failures and review comments are fixed on the branch.
+- A sprint is done only when every CI gate passes locally with the exact `ci.yml` commands **after the
+  final edit**, and then on GitHub Actions.
+
+## 9. How to resume in a new session
+
+1. Read `CLAUDE.md`, this file, [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md),
+   [`roadmap.md`](roadmap.md) and the ADR index.
+2. `git fetch origin` and check the open PRs (`gh api repos/anish-2025dev/SUNTEK/pulls`); continue on
+   the newest `feature/sprint-*` branch.
+3. Local stack: `cp .env.example .env` (fill local-only values), then
+   `docker compose -f infra/docker/compose.dev.yml --env-file .env up -d --wait`,
+   `pnpm install`, `pnpm db:bootstrap && pnpm db:migrate`.
+4. Gates: `pnpm lint && pnpm format:check && pnpm typecheck && pnpm deps:check && pnpm test &&
+pnpm test:integration && pnpm build` (load `.env` first: `set -a; . ./.env; set +a`), plus
+   `pnpm --filter @suntek/umbrella-api openapi` (no diff), `pnpm exec redocly lint docs/openapi/*.json`,
+   `semgrep scan --config .semgrep --error`, `gitleaks`, `pnpm audit --audit-level=high`, Trivy, the
+   Docker image + Playwright E2E and `scripts/dr/backup-restore-drill.sh`.
+5. A migration that was never pushed may be edited; once pushed, only add new migrations
+   (expand-and-contract). The runner rejects edited applied migrations by checksum.
