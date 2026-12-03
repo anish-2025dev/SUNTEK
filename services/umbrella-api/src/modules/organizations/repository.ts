@@ -1,4 +1,4 @@
-import type { Insertable, Kysely, Selectable, Transaction } from 'kysely';
+import { sql, type Insertable, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { KeysetCursor } from '@suntek/contracts';
 import type {
   BranchesTable,
@@ -87,4 +87,64 @@ export async function findOrganization(
     .select('c.display_name as customer_display_name')
     .where('o.organization_id', '=', organizationId)
     .executeTakeFirst();
+}
+
+/**
+ * Row lock for a status change. `FOR NO KEY UPDATE`, not `FOR UPDATE`: the same transaction already
+ * holds `FOR KEY SHARE` on this row through the idempotency record's foreign key, and upgrading to
+ * `FOR UPDATE` deadlocks concurrent callers (regression: parallel suspensions).
+ */
+export async function lockOrganization(
+  trx: Transaction<Database>,
+  organizationId: string,
+): Promise<OrganizationRow | undefined> {
+  return trx
+    .selectFrom('umbrella.organizations')
+    .selectAll()
+    .where('organization_id', '=', organizationId)
+    .forNoKeyUpdate()
+    .executeTakeFirst();
+}
+
+export async function updateOrganizationStatus(
+  trx: Transaction<Database>,
+  organizationId: string,
+  expectedVersion: string,
+  status: 'active' | 'suspended',
+  reasonCode: string,
+): Promise<OrganizationRow | undefined> {
+  return trx
+    .updateTable('umbrella.organizations')
+    .set({
+      status,
+      status_reason_code: reasonCode,
+      status_changed_at: sql<Date>`now()`,
+      version: sql<string>`version + 1`,
+    })
+    .where('organization_id', '=', organizationId)
+    .where('version', '=', expectedVersion)
+    .returningAll()
+    .executeTakeFirst();
+}
+
+/**
+ * Revokes every live organization-scoped session (index `sessions_org_active_idx`). Column-limited
+ * grant: the control role can only see `sid`/`organization_id`/`revoked_at` and mark rows revoked.
+ */
+export async function revokeOrganizationSessions(
+  trx: Transaction<Database>,
+  organizationId: string,
+): Promise<string[]> {
+  const rows = await trx
+    .updateTable('identity.sessions')
+    .set({
+      revoked_at: sql<Date>`now()`,
+      revoke_reason: 'organization_suspended',
+      refresh_token_hash: null,
+    })
+    .where('organization_id', '=', organizationId)
+    .where('revoked_at', 'is', null)
+    .returning('sid')
+    .execute();
+  return rows.map((r) => r.sid);
 }

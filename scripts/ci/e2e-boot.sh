@@ -9,6 +9,8 @@ ID=http://127.0.0.1:4200
 for svc in umbrella-api identity-api gateway-bff outbox-relay webhook-dispatcher; do
   docker rm -f "$svc" >/dev/null 2>&1 || true
 done
+# Agreement storage (SeaweedFS in CI; deployed buckets come from infrastructure).
+pnpm --filter @suntek/object-store exec node scripts/ensure-bucket.mjs suntek-umbrella >/dev/null
 docker run -d --name umbrella-api --network host \
   -e APP_ENV=test -e PORT=4100 -e LOG_LEVEL=info \
   -e UMBRELLA_DB_URL -e UMBRELLA_TENANT_DB_URL \
@@ -18,6 +20,7 @@ docker run -d --name umbrella-api --network host \
   -e SUNTEK_DATA_KEYS -e SUNTEK_ACTIVE_DATA_KEY -e SUNTEK_LOOKUP_KEY \
   -e UMBRELLA_LEASE_KEY_PEM -e UMBRELLA_LEASE_KID -e PEER_SERVICES_JSON \
   -e WEBHOOK_ALLOW_PRIVATE_TARGETS=true \
+  -e S3_ENDPOINT -e S3_ACCESS_KEY -e S3_SECRET_KEY -e UMBRELLA_S3_BUCKET=suntek-umbrella \
   "suntek/umbrella-api:$TAG" >/dev/null
 docker run -d --name identity-api --network host \
   -e APP_ENV=test -e PORT=4200 -e LOG_LEVEL=info \

@@ -90,6 +90,9 @@ export const organizationSchema = z.object({
   displayName: z.string(),
   timezone: z.string(),
   status: z.enum(['pending', 'active', 'suspended', 'closed']),
+  version: z.number().int(),
+  statusReasonCode: z.string().nullable(),
+  statusChangedAt: z.string().nullable(),
   createdAt: z.string(),
 });
 export type OrganizationDto = z.infer<typeof organizationSchema>;
@@ -103,3 +106,15 @@ export const organizationDetailSchema = organizationSchema.extend({
   customerDisplayName: z.string(),
   subscriptions: z.array(subscriptionSchema),
 });
+
+/** Suspend or reactivate an organization (feature floor; plan C5/B6). */
+export const changeOrganizationStatusBody = z
+  .object({
+    status: z.enum(['active', 'suspended']),
+    expectedVersion: z.number().int().positive(),
+    reasonCode: z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/),
+  })
+  .strict();
+export type ChangeOrganizationStatusInput = z.infer<typeof changeOrganizationStatusBody>;
+
+export const orgIdParams = z.object({ orgId: z.uuid() }).strict();

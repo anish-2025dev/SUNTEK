@@ -131,6 +131,14 @@ async function consoleToken(
 
 const web = { 'x-requested-with': 'suntek-web', origin: ORIGIN };
 
+async function shellToken(claims: Record<string, unknown> = {}, aud = 'umbrella-shell') {
+  const token = await userSigner.sign(
+    { sid: randomUUID(), org_id: randomUUID(), membership_version: 3, amr: ['pwd'], ...claims },
+    { issuer: ISSUER, audience: aud, subject: 'member-1', ttlSeconds: 900, jwtId: randomUUID() },
+  );
+  return token;
+}
+
 describe('gateway protected routes', () => {
   let gw: FastifyInstance;
   beforeAll(async () => {
@@ -402,5 +410,69 @@ describe('failure modes', () => {
     const ready = await gw.inject({ method: 'GET', url: '/health/ready' });
     expect(ready.json()).toMatchObject({ checks: { circuits: { umbrella: 'open' } } });
     await gw.close();
+  });
+});
+
+describe('gateway shell routes (/v1/me/)', () => {
+  let gw: FastifyInstance;
+  beforeAll(async () => {
+    gw = await buildGateway(deps());
+  });
+  afterAll(async () => {
+    await gw.close();
+  });
+
+  async function forwarded(token: string) {
+    seen.length = 0;
+    const r = await gw.inject({
+      method: 'GET',
+      url: '/v1/me/workspace',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return { status: r.statusCode, assertion: seen[0]?.headers[ASSERTION_HEADER] };
+  }
+
+  async function claimsOf(assertion: unknown): Promise<Record<string, unknown>> {
+    const verifier = new AssertionVerifier({
+      verifier: new JwtVerifier([await gwSigner.publicJwk()]),
+      issuers: [GW_ISSUER],
+      audience: 'umbrella-api',
+      replay: { firstUse: () => Promise.resolve(true) },
+    });
+    const v = await verifier.verify(String(assertion), {
+      method: 'GET',
+      path: '/v1/me/workspace',
+      body: undefined,
+    });
+    if (!v.ok) throw new Error(v.reason);
+    return v.assertion.claims;
+  }
+
+  it('forwards org-scoped member tokens with org, membership version and MFA evidence', async () => {
+    const withOtp = await forwarded(await shellToken({ amr: ['pwd', 'otp'] }));
+    expect(withOtp.status).toBe(200);
+    const c = await claimsOf(withOtp.assertion);
+    expect(c).toMatchObject({ membership_version: 3, mfa: true });
+    expect(typeof c.org_id).toBe('string');
+    const passwordOnly = await forwarded(await shellToken());
+    expect(await claimsOf(passwordOnly.assertion)).toMatchObject({ mfa: false });
+  });
+
+  it('refuses console tokens, tokens without org claims and identity-only tokens on member routes', async () => {
+    const { token: consoleTok } = await consoleToken();
+    expect((await forwarded(consoleTok)).status).toBe(401);
+    expect((await forwarded(await shellToken({ org_id: undefined }))).status).toBe(401);
+    expect((await forwarded(await shellToken({ membership_version: undefined }))).status).toBe(401);
+    expect((await forwarded(await shellToken({}, 'umbrella-identity'))).status).toBe(401);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses shell tokens on operator routes', async () => {
+    const r = await gw.inject({
+      method: 'GET',
+      url: '/v1/admin/products',
+      headers: { authorization: `Bearer ${await shellToken({ adm: randomUUID() })}` },
+    });
+    expect(r.statusCode).toBe(401);
   });
 });

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { isValidPkceVerifier, pkceS256Challenge, randomToken, sha256 } from '@suntek/crypto-kit';
 import type { IdentityDeps } from '../../deps.js';
 import { readCookie } from '../../security/cookies.js';
-import { ACCESS_TOKEN_TTL_SECONDS } from '../../security/tokens.js';
+import { ACCESS_TOKEN_TTL_SECONDS, passwordAmr } from '../../security/tokens.js';
 import { rotateRefreshToken } from '../refresh.js';
 import { findActiveMembership, requiresMfa } from '../auth/repository.js';
 
@@ -282,6 +282,7 @@ export function oidcRoutes(deps: IdentityDeps): FastifyPluginAsync {
                   s.sid,
                   row.organization_id,
                   Number(membership.membership_version),
+                  passwordAmr(parent.mfa_verified_at !== null),
                 )
               : await deps.tokens.identity(audience, identity.issuer_subject, s.sid);
           const idToken = await deps.tokens.idToken(
@@ -355,6 +356,7 @@ export function oidcRoutes(deps: IdentityDeps): FastifyPluginAsync {
               r.session.sid,
               r.session.organizationId,
               Number(m.membership_version),
+              passwordAmr(r.session.mfaVerified),
             );
           } else {
             access = await deps.tokens.identity(audience, sess.issuer_subject, r.session.sid);

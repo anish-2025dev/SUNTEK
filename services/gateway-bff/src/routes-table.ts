@@ -32,6 +32,15 @@ export function defaultRoutes(audiences: { console: string; shell: string }): Ga
       assertionAudience: 'umbrella-api',
       requiredClaims: ['sid', 'adm'],
     },
+    {
+      // Staff shell: organization-scoped member routes (workspace, agreement sign-off).
+      prefix: '/v1/me/',
+      upstream: 'umbrella',
+      kind: 'protected',
+      tokenAudience: audiences.shell,
+      assertionAudience: 'umbrella-api',
+      requiredClaims: ['sid', 'org_id', 'membership_version'],
+    },
   ];
 }
 

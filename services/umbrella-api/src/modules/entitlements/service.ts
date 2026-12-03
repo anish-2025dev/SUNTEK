@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import {
   accessForState,
   LEASE_TYPE,
@@ -47,6 +47,33 @@ export async function resolveSnapshot(
     .where('s.organization_id', '=', organizationId)
     .where('s.product_id', '=', product.product_id)
     .executeTakeFirst();
+  const org = await db
+    .selectFrom('umbrella.organizations')
+    .select('status')
+    .where('organization_id', '=', organizationId)
+    .executeTakeFirst();
+  const orgActive = org?.status === 'active';
+  // Every published agreement of the product must be accepted by this organization (plan B5).
+  // Index lookups: one published row per (product, key); acceptances unique per (org, agreement).
+  const pending = await db
+    .selectFrom('umbrella.product_agreements as a')
+    .select(sql<number>`1`.as('one'))
+    .where('a.product_id', '=', product.product_id)
+    .where('a.status', '=', 'published')
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('umbrella.agreement_acceptances as x')
+            .select(sql<number>`1`.as('one'))
+            .where('x.organization_id', '=', organizationId)
+            .whereRef('x.agreement_id', '=', 'a.agreement_id'),
+        ),
+      ),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  const agreementPending = pending !== undefined;
   const productLive = product.status === 'active' || product.status === 'maintenance';
   const maintenance = product.status === 'maintenance' || (sub?.maintenance_mode ?? false);
   const state: SubscriptionState | 'none' = sub ? sub.state : 'none';
@@ -58,7 +85,9 @@ export async function resolveSnapshot(
     org_id: organizationId,
     product_key: productKey,
     state,
-    access: productLive ? accessForState(state, { maintenance }) : 'none',
+    access: productLive
+      ? accessForState(state, { maintenance, agreementPending, orgActive })
+      : 'none',
     plan_key: sub?.plan_key ?? null,
     modules: sub?.modules ?? [],
     quotas,
@@ -66,6 +95,8 @@ export async function resolveSnapshot(
     // Unknown is never "no hold": without a subscription there is nothing to purge.
     legal_hold: sub?.legal_hold ?? false,
     maintenance,
+    org_active: orgActive,
+    agreement_pending: agreementPending,
   };
 }
 

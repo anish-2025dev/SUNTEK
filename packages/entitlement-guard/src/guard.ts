@@ -1,12 +1,23 @@
 import {
   AppError,
+  denialCodes,
   entitlementLeaseClaims,
   LEASE_TYPE,
   type EntitlementLeaseClaims,
+  type ErrorCode,
   type Risk,
 } from '@suntek/contracts';
 import type { JwtVerifier } from '@suntek/key-signer';
 import { decide, type Decision } from './policy.js';
+
+/** Event families that can change a lease (`subscription.*`, `product.*`, `agreement.*`, `organization.*`). */
+const INVALIDATING_FAMILIES = new Set(['subscription', 'product', 'agreement', 'organization']);
+
+/** Hints for clients: maintenance windows and transient unavailability (V4 §5). */
+const RETRY_AFTER_SECONDS: Partial<Record<ErrorCode, number>> = {
+  MAINTENANCE_MODE: 300,
+  ENTITLEMENT_UNAVAILABLE: 30,
+};
 
 /** Fetches a signed lease from Umbrella for one organization of this product. */
 export interface LeaseSource {
@@ -127,9 +138,11 @@ export class EntitlementGuard {
   async enforce(organizationId: string, risk: Risk): Promise<void> {
     const d = await this.check(organizationId, risk);
     if (!d.allowed) {
+      const retryAfterSeconds = RETRY_AFTER_SECONDS[d.code];
       throw new AppError(d.code, d.message, {
         productKey: this.productKey,
         details: { mode: d.mode },
+        ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
       });
     }
   }
@@ -170,19 +183,26 @@ export class EntitlementGuard {
    */
   async handleEvent(fields: Record<string, string>): Promise<boolean> {
     const type = fields.type ?? '';
-    if (!type.startsWith('subscription.') && !type.startsWith('product.')) return false;
+    const [family] = type.split('.', 1);
+    if (!family || !INVALIDATING_FAMILIES.has(family)) return false;
     let payload: { productKey?: unknown; organizationId?: unknown };
     try {
       payload = JSON.parse(fields.payload ?? '{}') as typeof payload;
     } catch {
       return false;
     }
+    // Organization-wide events (suspension) carry no product: they affect every product's lease.
+    if (family === 'organization') {
+      if (typeof payload.organizationId !== 'string') return false;
+      await this.invalidate(payload.organizationId);
+      return true;
+    }
     if (payload.productKey !== this.productKey) return false;
-    if (type.startsWith('product.')) {
+    if (typeof payload.organizationId !== 'string') {
+      // Product-wide (status, maintenance, a newly published agreement).
       this.invalidateAll();
       return true;
     }
-    if (typeof payload.organizationId !== 'string') return false;
     await this.invalidate(payload.organizationId);
     return true;
   }
@@ -198,6 +218,7 @@ export class EntitlementGuard {
       fresh: this.isFresh(s, now),
       ageMs: now - s.issuedAt,
       graceMs: this.graceMs,
+      denial: denialCodes(s.claims),
     });
   }
 

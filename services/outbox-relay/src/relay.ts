@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
-import type { Redis } from '@suntek/redis-kit';
+import { EVENT_TYPES, sessionsRevokedV1 } from '@suntek/contracts';
+import type { Redis, RevocationStore } from '@suntek/redis-kit';
 import { UMBRELLA_EVENTS_STREAM } from '@suntek/redis-kit';
 import type { Database } from '@suntek/umbrella-db';
 
@@ -15,6 +16,12 @@ export interface RelayOptions {
   streamMaxLen?: number;
   stream?: string;
   onDead?: (event: { eventId: string; eventType: string; attempts: number }) => void;
+  /**
+   * Re-applies `revoked:sid:*` for `identity.sessions_revoked.v1` events before acknowledging them,
+   * so a revocation committed in PostgreSQL reaches the gateway cache at least once even if the
+   * writer crashed after its commit (the writer's own direct Valkey write is only the fast path).
+   */
+  revocations?: Pick<RevocationStore, 'revoke'>;
 }
 
 export interface LeasedEvent {
@@ -91,10 +98,31 @@ export class OutboxRelay {
   }
 
   /** XADD every leased event in one pipeline; returns the ids that were appended. */
+  /** Applies revocation events; returns the ids whose revocation could not be applied. */
+  private async applyRevocations(events: readonly LeasedEvent[]): Promise<Set<string>> {
+    const failed = new Set<string>();
+    const store = this.options.revocations;
+    if (!store) return failed;
+    for (const e of events) {
+      if (e.event_type !== EVENT_TYPES.sessionsRevoked) continue;
+      const parsed = sessionsRevokedV1.safeParse(e.payload);
+      try {
+        // A malformed payload never succeeds: it retries to `dead` and raises the dead alert.
+        if (!parsed.success) throw new Error('invalid sessions_revoked payload');
+        await store.revoke(parsed.data.sids);
+      } catch {
+        failed.add(e.event_id);
+      }
+    }
+    return failed;
+  }
+
   async publish(events: readonly LeasedEvent[]): Promise<{ ok: string[]; failed: string[] }> {
     if (events.length === 0) return { ok: [], failed: [] };
+    const notRevoked = await this.applyRevocations(events);
+    const pending = events.filter((e) => !notRevoked.has(e.event_id));
     const pipeline = this.options.redis.pipeline();
-    for (const e of events) {
+    for (const e of pending) {
       pipeline.xadd(
         this.stream,
         'MAXLEN',
@@ -126,8 +154,8 @@ export class OutboxRelay {
       results = null;
     }
     const ok: string[] = [];
-    const failed: string[] = [];
-    events.forEach((e, i) => {
+    const failed: string[] = [...notRevoked];
+    pending.forEach((e, i) => {
       const r = results?.[i];
       if (r?.[0] === null) ok.push(e.event_id);
       else failed.push(e.event_id);

@@ -118,6 +118,7 @@ describe('authorization code + PKCE (form_post)', () => {
     const body = t.json<{ access_token: string; id_token: string; refresh_token: string }>();
     const access = await claimsOf(h, body.access_token, 'suntek-pos');
     expect(access.org_id).toBe(s.org.organizationId);
+    expect(access.amr).toEqual(['pwd']);
     const id = await claimsOf(h, body.id_token, CLIENT);
     expect(id.nonce).toBe('nonce-abcdef');
     // Reuse of the same code fails.

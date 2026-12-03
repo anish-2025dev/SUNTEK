@@ -308,6 +308,10 @@ India billing adapter Razorpay.
 | D14 | `POST /v1/admin/products` returns `oauthClientId`       | Deferred: OAuth clients are created by identity-api (Sprint 2); response gains `oauthClientId` then         | Sequencing                                                  |
 | D15 | Toggle field `targetState`                              | `targetState` (aligned in Sprint 1)                                                                         | V4 §9                                                       |
 | D16 | Webhook/billing/invoice tables in baseline DDL          | Added in the sprint that first uses them (expand-only)                                                      | Avoid unused schema                                         |
+| D17 | Gateway trusts the identity token alone                 | Gateway also checks `revoked:sid:*` on every protected request (503 if Valkey is down)                      | ADR 0009                                                    |
+| D18 | mTLS between gateway and services from day one          | Signed single-use assertions now; mTLS terminated by the deployment proxy in Sprint 7                       | ADR 0009                                                    |
+| D19 | All mutations fail closed on stale snapshots            | R-5 grace only while the umbrella is unreachable; fresh suspended/read-only leases enforced at once         | ADR 0010                                                    |
+| D20 | Shell fetches product manifests at runtime              | Operators pin uploaded, hashed manifests; the shell never fetches from products                             | ADR 0011                                                    |
 
 ## §16 Acceptance-gate traceability
 
@@ -316,7 +320,7 @@ India billing adapter Razorpay.
 | 1 Product outage isolation            | ⏳ Sprint 5/7                                                                               | —                                                                    |
 | 2 Two-tenant RLS (pooled + workers)   | 🟡 Umbrella tables done (Sprint 1); product DBs Sprint 5                                    | `services/umbrella-api/tests/integration/db/umbrella-schema.test.ts` |
 | 3 Concurrent toggles 1×200 / N×409    | ✅ Sprint 1                                                                                 | `tests/integration/api/admin-api.test.ts` ("parallel toggles")       |
-| 4 Stale entitlement fails closed      | ⏳ Sprint 3                                                                                 | —                                                                    |
+| 4 Stale entitlement fails closed      | ✅ Sprint 3 (D19); Sprint 4 adds org-suspended, agreement-pending and maintenance denials   | `packages/entitlement-guard` tests, `api/entitlements.test.ts`       |
 | 5 Revoked sid fails within TTL + skew | 🟡 operator sessions (Sprint 1, DB check); customer sids Sprint 2                           | admin-api.test.ts ("revoked or non-MFA session")                     |
 | 6 Legal hold blocks purge             | 🟡 toggle refuses `archived_deleted` under hold (Sprint 1); `/_umbrella/lifecycle` Sprint 5 | admin-api.test.ts ("routes purge to the two-person workflow")        |
 | 7 Unknown telemetry metric → 400      | ⏳ Sprint 5                                                                                 | —                                                                    |

@@ -6,6 +6,7 @@ export const ERROR_CODES = {
   PRODUCT_READ_ONLY: { status: 403, retryable: false },
   PRODUCT_SUSPENDED: { status: 403, retryable: false },
   AGREEMENT_PENDING: { status: 403, retryable: false },
+  ORGANIZATION_SUSPENDED: { status: 403, retryable: false },
   NOT_FOUND: { status: 404, retryable: false },
   CONFLICT: { status: 409, retryable: false },
   VERSION_CONFLICT: { status: 409, retryable: false },
@@ -46,6 +47,8 @@ export interface AppErrorOptions {
   productKey?: string;
   retryable?: boolean;
   cause?: unknown;
+  /** Rendered as `Retry-After` (seconds), e.g. for 503 MAINTENANCE_MODE (V4 §5). */
+  retryAfterSeconds?: number;
 }
 
 /** Expected failure. The HTTP layer renders it as the standard envelope. */
@@ -55,6 +58,7 @@ export class AppError extends Error {
   readonly retryable: boolean;
   readonly details: Record<string, unknown> | undefined;
   readonly productKey: string | undefined;
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(code: ErrorCode, message: string, options: AppErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
@@ -64,6 +68,9 @@ export class AppError extends Error {
     this.retryable = options.retryable ?? ERROR_CODES[code].retryable;
     this.details = options.details;
     this.productKey = options.productKey;
+    const ra = options.retryAfterSeconds;
+    this.retryAfterSeconds =
+      ra !== undefined && Number.isSafeInteger(ra) && ra > 0 ? Math.min(ra, 86_400) : undefined;
   }
 }
 

@@ -8,6 +8,7 @@ import {
   changeStateBody,
   historyPageSchema,
   legalHoldBody,
+  maintenanceBody,
   newSubscriptionSchema,
   stateChangeResultSchema,
   subscriptionParams,
@@ -100,6 +101,31 @@ export function subscriptionRoutes(deps: AdminRouteDeps): FastifyPluginAsyncZod 
       },
       async (req, reply) => {
         const r = await service.setLegalHold(control, principal(req), req.params, req.body, {
+          idempotencyKey: idempotencyKeyFrom(req),
+          requestId: req.id,
+        });
+        markReplay(reply, r);
+        return reply.code(200).send(r.body);
+      },
+    );
+
+    app.patch(
+      '/v1/admin/organizations/:orgId/subscriptions/:productKey/maintenance',
+      {
+        onRequest: guard(['super_admin']),
+        schema: {
+          operationId: 'setSubscriptionMaintenance',
+          summary: 'Start or end a maintenance window for one organization',
+          tags,
+          security: ADMIN_SECURITY,
+          headers: idempotencyHeaders,
+          params: subscriptionParams,
+          body: maintenanceBody,
+          response: { 200: subscriptionSchema },
+        },
+      },
+      async (req, reply) => {
+        const r = await service.setMaintenance(control, principal(req), req.params, req.body, {
           idempotencyKey: idempotencyKeyFrom(req),
           requestId: req.id,
         });

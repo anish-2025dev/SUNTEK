@@ -54,6 +54,7 @@ describe('employee sign-in (organization code + mobile + OTP)', () => {
       'umbrella-shell',
     );
     expect(claims.org_id).toBe(e.org.organizationId);
+    expect(claims.amr).toEqual(['sms']);
     expect(String(v.headers['set-cookie'])).toContain('__Host-suntek_org=');
     // Single use.
     expect((await verify(challengeId, e.loginCode, code ?? '')).statusCode).toBe(401);

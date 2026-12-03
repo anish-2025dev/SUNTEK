@@ -16,6 +16,7 @@
     "@suntek/db-migrate": "workspace:*",
     "@suntek/http-kit": "workspace:*",
     "@suntek/key-signer": "workspace:*",
+    "@suntek/object-store": "workspace:*",
     "@suntek/redis-kit": "workspace:*",
     "@suntek/service-assertion": "workspace:*",
     "@suntek/tenant-db": "workspace:*",
@@ -27,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@suntek/entitlement-guard": "workspace:*"
   }
 }

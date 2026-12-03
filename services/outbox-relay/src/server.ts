@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import { pino } from 'pino';
 import { REDACT_PATHS } from '@suntek/contracts';
-import { connectRedis } from '@suntek/redis-kit';
+import { connectRedis, RevocationStore } from '@suntek/redis-kit';
 import { createDb, createPool } from '@suntek/tenant-db';
 import type { Database } from '@suntek/umbrella-db';
 import { loadConfig } from './config.js';
@@ -34,6 +34,7 @@ const relay = new OutboxRelay({
   leaseSeconds: config.RELAY_LEASE_SECONDS,
   maxAttempts: config.RELAY_MAX_ATTEMPTS,
   streamMaxLen: config.STREAM_MAXLEN,
+  revocations: new RevocationStore(redis, config.REVOCATION_TTL_SECONDS),
   onDead: (e) => {
     log.error({ ...e, alert: 'outbox_dead' }, 'outbox event moved to dead');
   },

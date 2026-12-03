@@ -15,7 +15,7 @@ import {
 } from '@suntek/crypto-kit';
 import { appendAudit, type Database } from '@suntek/umbrella-db';
 import { CUSTOMER_SESSION_DAYS, MFA_CHALLENGE_MINUTES, type IdentityDeps } from '../../deps.js';
-import type { IssuedToken } from '../../security/tokens.js';
+import { passwordAmr, type IssuedToken } from '../../security/tokens.js';
 import { authenticatePassword, takeMfaAttempt } from '../login.js';
 import { recordRevocation } from '../revocation.js';
 import { rotateRefreshToken } from '../refresh.js';
@@ -451,6 +451,7 @@ export async function switchOrganization(
     sid,
     organizationId,
     Number(membership.membership_version),
+    passwordAmr(parent.mfa_verified_at !== null),
   );
   const maxAge = Math.floor((new Date(parent.expires_at).getTime() - Date.now()) / 1000);
   return { ...token, sid, refreshToken, refreshMaxAgeSeconds: maxAge, organizationId };
@@ -509,6 +510,7 @@ export async function customerRefresh(
     s.sid,
     s.organizationId,
     Number(membership.membership_version),
+    passwordAmr(s.mfaVerified),
   );
   return { ...t, sid: s.sid, refreshToken: r.refreshToken, refreshMaxAgeSeconds: maxAge };
 }

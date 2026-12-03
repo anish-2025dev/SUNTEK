@@ -30,7 +30,7 @@ export async function findProductByKey(
   forUpdate = false,
 ): Promise<ProductRow | undefined> {
   const q = db.selectFrom('umbrella.products').selectAll().where('product_key', '=', productKey);
-  return (forUpdate ? q.forUpdate() : q).executeTakeFirst();
+  return (forUpdate ? q.forNoKeyUpdate() : q).executeTakeFirst();
 }
 
 export async function listProducts(

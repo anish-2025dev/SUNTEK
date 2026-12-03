@@ -223,6 +223,7 @@ describe('switch-org and organization sessions', () => {
     );
     expect(claims.org_id).toBe(m.org.organizationId);
     expect(claims.membership_version).toBe(1);
+    expect(claims.amr).toEqual(['pwd', 'otp']);
     const parent = await claimsOf(h, m.token, 'suntek-identity');
     const s = await h.admin.query(
       `select parent_sid, organization_id from identity.sessions where sid = $1`,
@@ -280,7 +281,24 @@ describe('switch-org and organization sessions', () => {
       'umbrella-shell',
     );
     expect(claims.membership_version).toBe(2);
+    expect(claims.amr).toEqual(['pwd']);
     expect(cookiesFrom(r)[ORG_COOKIE]).not.toBe(c0[ORG_COOKIE]);
+  });
+
+  it('keeps the second-factor evidence (amr) of an MFA session across refresh', async () => {
+    const m = await signedIn(true);
+    const sw = await switchTo(m.token, m.org.organizationId);
+    const r = await post(h.app, '/v1/identity/auth/refresh', undefined, {
+      cookie: cookieHeader(cookiesFrom(sw)),
+      'idempotency-key': opId(),
+    });
+    expect(r.statusCode).toBe(200);
+    const claims = await claimsOf(
+      h,
+      r.json<{ accessToken: string }>().accessToken,
+      'umbrella-shell',
+    );
+    expect(claims.amr).toEqual(['pwd', 'otp']);
   });
 
   it('stops refreshing once the membership is removed', async () => {
