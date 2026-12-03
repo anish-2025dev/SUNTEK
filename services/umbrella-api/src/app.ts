@@ -34,6 +34,8 @@ export interface AppDeps {
    * internal routes refuse gateway-minted assertions.
    */
   peers?: ReadonlyMap<string, string> | undefined;
+  /** Test/development only (config refuses it when deployed). */
+  webhookAllowPrivateTargets?: boolean | undefined;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -75,7 +77,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(organizationRoutes({ ...adminDeps, secrets: deps.secrets }));
   await app.register(subscriptionRoutes(adminDeps));
   await app.register(auditRoutes(adminDeps));
-  await app.register(webhookRoutes({ ...adminDeps, secrets: deps.secrets }));
+  await app.register(
+    webhookRoutes({
+      ...adminDeps,
+      secrets: deps.secrets,
+      allowPrivateTargets: deps.webhookAllowPrivateTargets ?? false,
+    }),
+  );
   await app.register(
     entitlementRoutes({
       control: deps.dbs.control,

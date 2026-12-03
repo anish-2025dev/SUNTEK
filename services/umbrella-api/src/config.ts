@@ -41,6 +41,8 @@ export const configSchema = z
      * `[{"issuer":"urn:suntek:service:suntek-hrs","productKey":"suntek-hrs","jwks":{"keys":[…]}}]`.
      */
     PEER_SERVICES_JSON: z.string().min(2).optional(),
+    /** Development/test only: allow webhook URLs on private hosts. Refused when deployed. */
+    WEBHOOK_ALLOW_PRIVATE_TARGETS: bool.default(false),
     // Field encryption (see @suntek/crypto-kit LocalSecretProvider).
     SUNTEK_DATA_KEYS: z.string().min(1).optional(),
     SUNTEK_ACTIVE_DATA_KEY: z.string().min(1).optional(),
@@ -60,6 +62,13 @@ export const configSchema = z
       ] as const) {
         if (c[key] === undefined)
           ctx.addIssue({ code: 'custom', path: [key], message: 'required' });
+      }
+      if (c.WEBHOOK_ALLOW_PRIVATE_TARGETS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['WEBHOOK_ALLOW_PRIVATE_TARGETS'],
+          message: 'forbidden',
+        });
       }
       if (c.SERVICE_ASSERTION_MODE !== 'required') {
         ctx.addIssue({

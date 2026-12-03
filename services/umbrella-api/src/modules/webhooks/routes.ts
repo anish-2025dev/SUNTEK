@@ -23,9 +23,9 @@ const tags = ['webhooks'];
 
 /** Operator webhook management (plan W1–W2, decision A4: super_admin registers and rotates). */
 export function webhookRoutes(
-  deps: AdminRouteDeps & { secrets: ISecretProvider | undefined },
+  deps: AdminRouteDeps & { secrets: ISecretProvider | undefined; allowPrivateTargets: boolean },
 ): FastifyPluginAsyncZod {
-  const { control, guard, secrets } = deps;
+  const { control, guard, secrets, allowPrivateTargets } = deps;
   const ctx = (req: Parameters<typeof idempotencyKeyFrom>[0]) => ({
     idempotencyKey: idempotencyKeyFrom(req),
     requestId: req.id,
@@ -52,6 +52,7 @@ export function webhookRoutes(
           principal(req),
           req.body,
           ctx(req),
+          allowPrivateTargets,
         );
         markReplay(reply, r);
         void reply.header('cache-control', 'no-store');

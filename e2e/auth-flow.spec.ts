@@ -1,5 +1,5 @@
-import { createHmac } from 'node:crypto';
 import { expect, test, type APIResponse } from '@playwright/test';
+import { base32Decode, totp } from './support/totp.js';
 import { GATEWAY_URL, UMBRELLA_API_URL } from './urls.js';
 
 /**
@@ -12,32 +12,6 @@ const PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
 const TOTP_URI = process.env.E2E_OPERATOR_TOTP_URI ?? '';
 const WEB = { 'x-requested-with': 'suntek-web', origin: GATEWAY_URL };
 const OP_COOKIE = '__Host-suntek_op';
-
-function base32Decode(input: string): Buffer {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = 0;
-  let value = 0;
-  const out: number[] = [];
-  for (const ch of input.replace(/=+$/, '').toUpperCase()) {
-    value = (value << 5) | alphabet.indexOf(ch);
-    bits += 5;
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(out);
-}
-
-/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s), `offset` steps from now. */
-function totp(secret: Buffer, offset = 0): string {
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
-  const mac = createHmac('sha1', secret).update(counter).digest();
-  const o = (mac[mac.length - 1] ?? 0) & 0x0f;
-  const n = (mac.readUInt32BE(o) & 0x7fffffff) % 1_000_000;
-  return String(n).padStart(6, '0');
-}
 
 function refreshCookie(res: APIResponse): string {
   const header = res

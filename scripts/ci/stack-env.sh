@@ -13,6 +13,17 @@ GWPEM="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/n
 # Public JWKS (no private material) for the services that verify these keys.
 jwks() { PEM="$1" KID="$2" node -e 'const k=require("crypto").createPublicKey(process.env.PEM.replace(/\\n/g,"\n")).export({format:"jwk"});process.stdout.write(JSON.stringify({keys:[{...k,kid:process.env.KID,alg:"ES256",use:"sig"}]}))'; }
 IDJWKS="$(jwks "$SIGNPEM" ci-es256)"; GWJWKS="$(jwks "$GWPEM" ci-gw-es256)"
+# Umbrella entitlement-lease key and the E2E stub product's peer assertion key (Sprint 3).
+LEASEPEM="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | awk 'BEGIN{ORS="\\n"}{print}')"
+PEERPEM="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | awk 'BEGIN{ORS="\\n"}{print}')"
+PEERS="[{\"issuer\":\"urn:suntek:service:e2e-stub\",\"productKey\":\"e2e-stub\",\"jwks\":$(jwks "$PEERPEM" ci-peer)}]"
+# Self-signed certificate of the E2E webhook receiver (localhost only, valid one day).
+CERTDIR="$(mktemp -d)"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
+  -keyout "$CERTDIR/key.pem" -out "$CERTDIR/cert.pem" >/dev/null 2>&1
+WHKEY="$(awk 'BEGIN{ORS="\\n"}{print}' "$CERTDIR/key.pem")"; WHCERT="$(awk 'BEGIN{ORS="\\n"}{print}' "$CERTDIR/cert.pem")"
+rm -rf "$CERTDIR"
 E2EPW="e2e-$(gen)-$(gen)"
 lines=(
   "PG_ADMIN_PASSWORD=$ADMIN"
@@ -34,6 +45,15 @@ lines=(
   "IDENTITY_REDIS_URL=redis://identity:$VKID@127.0.0.1:6379/0"
   "GATEWAY_REDIS_URL=redis://gateway:$VKGW@127.0.0.1:6379/0"
   "IDENTITY_DB_URL=postgres://umbrella_auth_svc:$AUTH@127.0.0.1:5432/$DB"
+  "WORKER_DB_URL=postgres://umbrella_worker_svc:$WORKER@127.0.0.1:5432/$DB"
+  "UMBRELLA_LEASE_KID=ci-lease"
+  "UMBRELLA_LEASE_KEY_PEM=$LEASEPEM"
+  "E2E_PEER_KID=ci-peer"
+  "E2E_PEER_KEY_PEM=$PEERPEM"
+  "PEER_SERVICES_JSON=$PEERS"
+  "E2E_WEBHOOK_KEY_PEM=$WHKEY"
+  "E2E_WEBHOOK_CERT_PEM=$WHCERT"
+  "E2E_EVENTS_ADMIN_EMAIL=e2e-events@example.test"
   "SUNTEK_DATA_KEYS=kci:$DATAKEY"
   "SUNTEK_ACTIVE_DATA_KEY=kci"
   "SUNTEK_LOOKUP_KEY=$LOOKUPKEY"
@@ -49,7 +69,7 @@ lines=(
   "S3_ACCESS_KEY=$S3KEY"
   "S3_SECRET_KEY=$S3SECRET"
 )
-for secret in "$ADMIN" "$OWNER" "$CONTROL" "$TENANT" "$AUTH" "$WORKER" "$VALKEY" "$HEALTH" "$VKID" "$VKGW" "$S3SECRET" "$DATAKEY" "$LOOKUPKEY" "$SIGNPEM" "$GWPEM" "$E2EPW"; do
+for secret in "$ADMIN" "$OWNER" "$CONTROL" "$TENANT" "$AUTH" "$WORKER" "$VALKEY" "$HEALTH" "$VKID" "$VKGW" "$S3SECRET" "$DATAKEY" "$LOOKUPKEY" "$SIGNPEM" "$GWPEM" "$E2EPW" "$LEASEPEM" "$PEERPEM" "$WHKEY"; do
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$secret"
 done
 if [[ -n "${GITHUB_ENV:-}" ]]; then

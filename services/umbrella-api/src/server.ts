@@ -53,7 +53,16 @@ const lease =
         ttlSeconds: config.ENTITLEMENT_LEASE_TTL_SECONDS,
       }
     : undefined;
-const app = await buildApp({ config, dbs, adminAuth, secrets, serviceAssertions, lease, peers });
+const app = await buildApp({
+  config,
+  dbs,
+  adminAuth,
+  secrets,
+  serviceAssertions,
+  lease,
+  peers,
+  webhookAllowPrivateTargets: config.WEBHOOK_ALLOW_PRIVATE_TARGETS,
+});
 if (!serviceAssertions)
   app.log.warn('service assertions disabled: direct (non-gateway) calls accepted');
 if (!adminAuth) app.log.warn('operator auth not configured: /v1/admin routes will return 401');

@@ -84,9 +84,10 @@ export async function createEndpoint(
   actor: AdminPrincipal,
   input: CreateWebhookInput,
   ctx: CommandContext,
+  allowPrivateTargets = false,
 ): Promise<IdempotentResult<EndpointWithSecret>> {
   const provider = requireSecrets(secrets);
-  if (isForbiddenWebhookHost(new URL(input.url).hostname)) {
+  if (!allowPrivateTargets && isForbiddenWebhookHost(new URL(input.url).hostname)) {
     throw new AppError('VALIDATION_ERROR', 'Webhook URL must point to a public host');
   }
   const endpointId = randomUUID();
