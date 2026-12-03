@@ -3,6 +3,23 @@
 Each sprint ships on its own `feature/sprint-N-*` branch with a pull request into `dev`, and is done
 only when all seven CI gates pass.
 
+## Stage status
+
+| Stage                     | Branch / PR                                                   | Status                             |
+| ------------------------- | ------------------------------------------------------------- | ---------------------------------- |
+| 0 — Foundation            | `feature/sprint-0-foundation`, PR #1                          | ✅ built, CI green, awaiting merge |
+| 1 — Umbrella data plane   | `feature/sprint-1-umbrella-data-plane`, PR #2 (stacked on #1) | ✅ built, awaiting CI/merge        |
+| 2 — Identity & gateway    | `feature/sprint-2-identity-gateway` (stacked on #2)           | 🚧 in progress                     |
+| 3 — Events & entitlements | —                                                             | ⏳                                 |
+| 4 — Consoles              | —                                                             | ⏳                                 |
+| 5 — Product planes        | —                                                             | ⏳                                 |
+| 6 — Billing & support     | —                                                             | ⏳                                 |
+| 7 — Cloud & DR            | —                                                             | ⏳                                 |
+
+Exit criteria for every stage: tests for happy paths, edge cases, tenant RLS, concurrency and failure
+modes; all CI gates green; docs/ADRs/OpenAPI/`.env.example` updated; V4 acceptance gates touched by the
+stage updated in [`architecture/V4_DIGEST.md` §16](architecture/V4_DIGEST.md).
+
 | Sprint                        | Deliverables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **0 — Foundation**            | pnpm/TypeScript monorepo; ESLint/Prettier/tsc/dependency-cruiser; `infra/docker/compose.dev.yml` (PostgreSQL 18, Valkey 8 with ACL users, SeaweedFS S3); database/role bootstrap (`NOSUPERUSER NOBYPASSRLS NOCREATEROLE`, non-owner runtime roles); `@suntek/db-migrate`; `@suntek/contracts` (error envelope, codes); `@suntek/key-signer` (`ISigner`, local ES256, JWKS, strict verify); `@suntek/crypto-kit` (`ISecretProvider`, AES-256-GCM envelope, HMAC lookup hash); `@suntek/tenant-db` (bounded pools, `withTenant`); `services/umbrella-api` skeleton (health/ready, request id, error envelope, redacted logs); CI (7 gates) and CD (GHCR images). |

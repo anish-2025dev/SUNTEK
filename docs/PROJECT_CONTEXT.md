@@ -5,7 +5,8 @@
 > changes. The canonical architecture is
 > [`docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf`](architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf)
 > ("V4"); `CLAUDE.md` holds the engineering rules; ADRs in [`docs/adr`](adr/README.md) record every
-> deliberate departure from V4.
+> deliberate departure from V4. A complete text digest of the PDF, the deviation register and the
+> acceptance-gate tracker live in [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md).
 
 ## 1. Goal
 
@@ -155,3 +156,30 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 - DPDP Act 2023 consent and data-principal rights requirements (legal input needed).
 - Final retention periods (compliance review).
 - OCI tenancy, compartment and Vault details (needed in Sprint 7).
+
+## 8. Working agreement (owner, 2026-12-03)
+
+- The owner asked for **continuous, autonomous delivery** sprint after sprint without waiting for
+  input, **never compromising on testing or scalability**. Ambiguous business rules are decided by the
+  architect with the safest reversible option and recorded here or in an ADR, never silently.
+- Every sprint is its own `feature/sprint-N-*` branch (stacked on the previous one until it merges)
+  with a PR into `dev`. The PRs are watched: CI failures and review comments are fixed on the branch.
+- A sprint is done only when every CI gate passes locally with the exact `ci.yml` commands **after the
+  final edit**, and then on GitHub Actions.
+
+## 9. How to resume in a new session
+
+1. Read `CLAUDE.md`, this file, [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md),
+   [`roadmap.md`](roadmap.md) and the ADR index.
+2. `git fetch origin` and check the open PRs (`gh api repos/anish-2025dev/SUNTEK/pulls`); continue on
+   the newest `feature/sprint-*` branch.
+3. Local stack: `cp .env.example .env` (fill local-only values), then
+   `docker compose -f infra/docker/compose.dev.yml --env-file .env up -d --wait`,
+   `pnpm install`, `pnpm db:bootstrap && pnpm db:migrate`.
+4. Gates: `pnpm lint && pnpm format:check && pnpm typecheck && pnpm deps:check && pnpm test &&
+pnpm test:integration && pnpm build` (load `.env` first: `set -a; . ./.env; set +a`), plus
+   `pnpm --filter @suntek/umbrella-api openapi` (no diff), `pnpm exec redocly lint docs/openapi/*.json`,
+   `semgrep scan --config .semgrep --error`, `gitleaks`, `pnpm audit --audit-level=high`, Trivy, the
+   Docker image + Playwright E2E and `scripts/dr/backup-restore-drill.sh`.
+5. A migration that was never pushed may be edited; once pushed, only add new migrations
+   (expand-and-contract). The runner rejects edited applied migrations by checksum.
