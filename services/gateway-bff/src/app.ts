@@ -5,7 +5,7 @@ import type { ISigner, JwtVerifier } from '@suntek/key-signer';
 import type { Redis, RevocationStore } from '@suntek/redis-kit';
 import { ASSERTION_HEADER, mintAssertion } from '@suntek/service-assertion';
 import { isForbiddenInbound, isSafePath, type Upstream } from './proxy.js';
-import { matchRoute, type GatewayRoute, type UpstreamName } from './routes-table.js';
+import { matchRoute, upstreamUrl, type GatewayRoute, type UpstreamName } from './routes-table.js';
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_ACCESS_TTL_SECONDS = 900;
@@ -15,7 +15,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface GatewayDeps {
   routes: readonly GatewayRoute[];
-  upstreams: Record<UpstreamName, Upstream>;
+  upstreams: Readonly<Record<UpstreamName, Upstream>>;
   /** Verifies user tokens against identity-api's JWKS. */
   verifier: JwtVerifier;
   identityIssuer: string;
@@ -97,7 +97,9 @@ async function proxy(deps: GatewayDeps, req: FastifyRequest, reply: FastifyReply
   if (!isSafePath(req.url)) throw new AppError('NOT_FOUND', 'Not found');
   const path = req.url.split('?', 1)[0] ?? '';
   const route = matchRoute(deps.routes, path);
-  if (!route) throw new AppError('NOT_FOUND', 'Not found');
+  const upstream = route ? deps.upstreams[route.upstream] : undefined;
+  if (!route || !upstream) throw new AppError('NOT_FOUND', 'Not found');
+  const url = upstreamUrl(route, req.url);
   assertCsrf(req, deps.allowedOrigins);
 
   const body = Buffer.isBuffer(req.body) ? req.body : undefined;
@@ -117,7 +119,7 @@ async function proxy(deps: GatewayDeps, req: FastifyRequest, reply: FastifyReply
       audience: route.assertionAudience,
       subject: p.sub,
       method: req.method,
-      path: req.url,
+      path: url,
       body,
       sid: p.sid,
       ...(typeof orgId === 'string' ? { organizationId: orgId } : {}),
@@ -126,9 +128,9 @@ async function proxy(deps: GatewayDeps, req: FastifyRequest, reply: FastifyReply
     });
   }
 
-  const res = await deps.upstreams[route.upstream].send({
+  const res = await upstream.send({
     method: req.method,
-    url: req.url,
+    url,
     headers,
     body,
   });

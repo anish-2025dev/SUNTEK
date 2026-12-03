@@ -9,7 +9,7 @@ import { AssertionVerifier, ASSERTION_HEADER } from '@suntek/service-assertion';
 import { buildGateway, type GatewayDeps } from '../../src/app.js';
 import { CircuitBreaker } from '../../src/circuit-breaker.js';
 import { Upstream } from '../../src/proxy.js';
-import { defaultRoutes } from '../../src/routes-table.js';
+import { defaultRoutes, productRoutes } from '../../src/routes-table.js';
 
 const ISSUER = 'https://identity.suntek.test';
 const GW_ISSUER = 'https://gateway.suntek.test';
@@ -474,5 +474,116 @@ describe('gateway shell routes (/v1/me/)', () => {
       headers: { authorization: `Bearer ${await shellToken({ adm: randomUUID() })}` },
     });
     expect(r.statusCode).toBe(401);
+  });
+});
+
+describe('gateway product routes (/v1/p/{productKey}/)', () => {
+  let gw: FastifyInstance;
+  let hrsStub: FastifyInstance;
+  beforeAll(async () => {
+    hrsStub = await stub(true);
+    const d = deps();
+    gw = await buildGateway({
+      ...d,
+      routes: [
+        ...d.routes,
+        ...productRoutes([{ productKey: 'suntek-hrs', upstream: base(hrsStub) }], 'umbrella-shell'),
+      ],
+      upstreams: { ...d.upstreams, 'product:suntek-hrs': new Upstream(base(hrsStub), 2_000) },
+    });
+  });
+  afterAll(async () => {
+    await gw.close();
+    await hrsStub.close();
+  });
+
+  it('forwards to the product as /v1/… with an assertion for that product only', async () => {
+    const body = JSON.stringify({ name: 'Asha' });
+    const r = await gw.inject({
+      method: 'POST',
+      url: '/v1/p/suntek-hrs/employees?x=1',
+      headers: {
+        ...web,
+        authorization: `Bearer ${await shellToken()}`,
+        'content-type': 'application/json',
+        'x-auth-org-id': randomUUID(),
+        'x-auth-user': 'forged',
+      },
+      payload: body,
+    });
+    expect(r.statusCode).toBe(200);
+    expect(seen).toHaveLength(1);
+    const got = seen[0];
+    if (!got) throw new Error('not forwarded');
+    expect(got.url).toBe('/v1/employees?x=1');
+    expect(got.headers['x-auth-org-id']).toBeUndefined();
+    expect(got.headers['x-auth-user']).toBeUndefined();
+    const verifierFor = async (audience: string) =>
+      new AssertionVerifier({
+        verifier: new JwtVerifier([await gwSigner.publicJwk()]),
+        issuers: [GW_ISSUER],
+        audience,
+        replay: { firstUse: () => Promise.resolve(true) },
+      });
+    const input = { method: 'POST', path: '/v1/employees?x=1', body: Buffer.from(body) };
+    const ok = await (
+      await verifierFor('suntek-hrs-api')
+    ).verify(String(got.headers[ASSERTION_HEADER]), input);
+    expect(ok.ok).toBe(true);
+    // The same assertion is useless against umbrella-api or another product.
+    for (const aud of ['umbrella-api', 'suntek-healthos-api']) {
+      const other = await (
+        await verifierFor(aud)
+      ).verify(String(got.headers[ASSERTION_HEADER]), input);
+      expect(other.ok).toBe(false);
+    }
+  });
+
+  it('answers 404 for unknown products and refuses console or org-less tokens', async () => {
+    const unknown = await gw.inject({
+      method: 'GET',
+      url: '/v1/p/suntek-retail/items',
+      headers: { authorization: `Bearer ${await shellToken()}` },
+    });
+    expect(unknown.statusCode).toBe(404);
+    const { token: consoleTok } = await consoleToken();
+    for (const token of [consoleTok, await shellToken({ org_id: undefined })]) {
+      const r = await gw.inject({
+        method: 'GET',
+        url: '/v1/p/suntek-hrs/employees',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(r.statusCode).toBe(401);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it('keeps other planes working while a product is down', async () => {
+    const d = deps();
+    const down = await buildGateway({
+      ...d,
+      routes: [
+        ...d.routes,
+        ...productRoutes(
+          [{ productKey: 'suntek-hrs', upstream: 'http://127.0.0.1:1' }],
+          'umbrella-shell',
+        ),
+      ],
+      upstreams: { ...d.upstreams, 'product:suntek-hrs': new Upstream('http://127.0.0.1:1', 500) },
+    });
+    const token = await shellToken();
+    const hrs = await down.inject({
+      method: 'GET',
+      url: '/v1/p/suntek-hrs/employees',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(hrs.statusCode).toBeGreaterThanOrEqual(502);
+    const me = await down.inject({
+      method: 'GET',
+      url: '/v1/me/workspace',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(me.statusCode).toBe(200);
+    await down.close();
   });
 });
