@@ -16,3 +16,4 @@ supersede it with a new ADR instead of editing it.
 | [0008](0008-seaweedfs-for-s3-compatible-dev-storage.md) | SeaweedFS for S3-compatible dev/CI storage                 | Accepted |
 | [0009](0009-gateway-assertions-and-revocation.md)       | Gateway assertions, revocation cache, identity token paths | Accepted |
 | [0010](0010-entitlement-leases-peers-webhooks.md)       | Entitlement leases, peer trust, signed webhooks            | Accepted |
+| [0011](0011-console-shell-control-plane.md)             | Operator control APIs, pinned manifests, agreements, shell | Accepted |
