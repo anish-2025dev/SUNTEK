@@ -78,6 +78,7 @@ function fakeApi(
     }
     if (path === `/v1/me/org/members/${MEMBER}`) return Promise.resolve(detail);
     if (path.startsWith('/v1/me/org/roles')) return Promise.resolve({ items: [role] });
+    if (path === '/v1/me/org/sign-in') return Promise.resolve({ loginCode: null });
     return Promise.reject(new Error(`unexpected GET ${path}`));
   });
   const post = vi.fn(overrides.post ?? (() => Promise.resolve(detail)));
@@ -129,6 +130,17 @@ describe('Organization area', () => {
     );
     const [path] = post.mock.calls[0] as [string];
     expect(path).not.toContain('98765');
+  });
+
+  it('creates the company code employees sign in with', async () => {
+    const { api, post } = fakeApi({ post: () => Promise.resolve({ loginCode: 'ABCD2345' }) });
+    renderArea(api, workspace(), '/org/members');
+    await userEvent.click(await screen.findByRole('button', { name: 'Create company code' }));
+    expect((await screen.findByTestId('login-code')).textContent).toBe('ABCD2345');
+    expect(post).toHaveBeenCalledWith('/v1/me/org/sign-in/login-code', undefined, {
+      idempotencyKey: expect.any(String),
+    });
+    expect(screen.getByRole('button', { name: 'Change company code' })).toBeTruthy();
   });
 
   it('grants a product role organization-wide or per branch with the member version', async () => {

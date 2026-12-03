@@ -5802,6 +5802,93 @@
         }
       }
     },
+    "/v1/me/org/sign-in": {
+      "get": {
+        "operationId": "getOrgSignIn",
+        "summary": "Company code employees use to sign in with their mobile",
+        "tags": [
+          "organization"
+        ],
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loginCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "loginCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/org/sign-in/login-code": {
+      "post": {
+        "operationId": "rotateOrgLoginCode",
+        "summary": "Create or replace the company code (the old one stops working)",
+        "tags": [
+          "organization"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Required on every mutation: 16–128 chars of [A-Za-z0-9_-], unique per intent."
+          }
+        ],
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loginCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "loginCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/org/branches": {
       "get": {
         "operationId": "listOrgBranches",

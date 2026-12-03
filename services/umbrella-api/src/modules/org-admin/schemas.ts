@@ -116,4 +116,8 @@ export type GrantDto = z.infer<typeof grantSchema>;
 export const memberDetailSchema = memberSchema.extend({ grants: z.array(grantSchema) });
 export type MemberDetailDto = z.infer<typeof memberDetailSchema>;
 
+/** How employees sign in by mobile: the organization's company code (null until one is created). */
+export const signInSettingsSchema = z.object({ loginCode: z.string().nullable() });
+export type SignInSettingsDto = z.infer<typeof signInSettingsSchema>;
+
 export { pageQuerySchema };

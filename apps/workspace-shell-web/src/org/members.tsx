@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button, Field, Table, useCommand, usePaged, type ApiClient } from '@suntek/ui';
 import { ErrorNote, StatusTag } from './common.js';
@@ -6,6 +6,56 @@ import type { Member, MemberDetail } from './types.js';
 
 export function memberLabel(m: Pick<Member, 'displayName' | 'contact'>): string {
   return m.displayName ?? m.contact ?? 'Member';
+}
+
+/** The company code employees type with their mobile number at sign-in. */
+function CompanyCode({ api }: { api: ApiClient }) {
+  const [code, setCode] = useState<string | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const rotate = useCommand();
+  useEffect(() => {
+    api
+      .get<{ loginCode: string | null }>('/v1/me/org/sign-in')
+      .then((r) => {
+        setCode(r.loginCode);
+      })
+      .catch((err: unknown) => {
+        setLoadError(err);
+      });
+  }, [api]);
+  const change = async () => {
+    if (
+      code &&
+      !window.confirm('Replace the company code? The current code stops working at once.')
+    ) {
+      return;
+    }
+    const r = await rotate.run({ at: code ?? null }, (k) =>
+      api.post<{ loginCode: string }>('/v1/me/org/sign-in/login-code', undefined, {
+        idempotencyKey: k,
+      }),
+    );
+    if (r.ok) setCode(r.value.loginCode);
+  };
+  if (loadError) return <ErrorNote error={loadError} />;
+  if (code === undefined) return null;
+  return (
+    <section aria-labelledby="company-code-title" data-testid="company-code">
+      <h2 id="company-code-title">Mobile sign-in</h2>
+      {code ? (
+        <p>
+          Members added by mobile number sign in with the company code{' '}
+          <strong data-testid="login-code">{code}</strong> and a one-time code sent to their phone.
+        </p>
+      ) : (
+        <p>Create a company code so members added by mobile number can sign in.</p>
+      )}
+      <ErrorNote error={rotate.error} />
+      <Button variant="secondary" busy={rotate.busy} onClick={() => void change()}>
+        {code ? 'Change company code' : 'Create company code'}
+      </Button>
+    </section>
+  );
 }
 
 export function MembersPage({ api, canManage }: { api: ApiClient; canManage: boolean }) {
@@ -58,6 +108,7 @@ export function MembersPage({ api, canManage }: { api: ApiClient; canManage: boo
           Load more
         </Button>
       ) : null}
+      {canManage ? <CompanyCode api={api} /> : null}
       {canManage ? (
         <form onSubmit={(e) => void submit(e)} aria-labelledby="add-member-title">
           <h2 id="add-member-title">Add a member by mobile number</h2>

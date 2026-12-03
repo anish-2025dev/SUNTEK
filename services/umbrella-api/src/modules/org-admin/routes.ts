@@ -16,6 +16,7 @@ import {
   revokeRoleBody,
   roleListSchema,
   roleQuerySchema,
+  signInSettingsSchema,
   updateBranchBody,
   updateMemberBody,
 } from './schemas.js';
@@ -38,6 +39,41 @@ export function orgAdminRoutes(deps: OrgAdminDeps & { guard: MemberGuard }): Fas
       requestId: req.id,
       log: req.log,
     });
+
+    app.get(
+      '/v1/me/org/sign-in',
+      {
+        preHandler: guard,
+        schema: {
+          operationId: 'getOrgSignIn',
+          summary: 'Company code employees use to sign in with their mobile',
+          tags,
+          security,
+          response: { 200: signInSettingsSchema },
+        },
+      },
+      (req) => service.getSignInSettings(deps.tenant, member(req)),
+    );
+
+    app.post(
+      '/v1/me/org/sign-in/login-code',
+      {
+        preHandler: guard,
+        schema: {
+          operationId: 'rotateOrgLoginCode',
+          summary: 'Create or replace the company code (the old one stops working)',
+          tags,
+          security,
+          headers: idempotencyHeaders,
+          response: { 200: signInSettingsSchema },
+        },
+      },
+      async (req, reply) => {
+        const r = await service.rotateLoginCode(deps, member(req), ctx(req));
+        markReplay(reply, r);
+        return reply.code(200).send(r.body);
+      },
+    );
 
     app.get(
       '/v1/me/org/branches',

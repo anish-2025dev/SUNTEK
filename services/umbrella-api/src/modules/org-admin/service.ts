@@ -38,6 +38,7 @@ import type {
   ProvisionPhoneMemberInput,
   RevokeRoleInput,
   RoleDto,
+  SignInSettingsDto,
   UpdateBranchInput,
   UpdateMemberInput,
 } from './schemas.js';
@@ -90,6 +91,73 @@ export function maskEmail(email: string): string {
   const at = email.lastIndexOf('@');
   if (at < 1) return '•••';
   return `${email.slice(0, 1)}•••${email.slice(at)}`;
+}
+
+// ---- employee sign-in code ----------------------------------------------------------------------
+
+/** No look-alike characters (0/O, 1/I); 32 symbols, so a random byte maps without bias. */
+const LOGIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function newLoginCode(bytes: Buffer = randomBytes(8)): string {
+  return Array.from(bytes, (b) => LOGIN_CODE_ALPHABET[b % 32]).join('');
+}
+
+export async function getSignInSettings(
+  tenant: Kysely<Database>,
+  m: MemberPrincipal,
+): Promise<SignInSettingsDto> {
+  requireAdminWithMfa(m);
+  const row = await withTenant(tenant, m.organizationId, (trx) =>
+    trx
+      .selectFrom('umbrella.organizations')
+      .select('login_code')
+      .where('organization_id', '=', m.organizationId)
+      .executeTakeFirst(),
+  );
+  return { loginCode: row?.login_code ?? null };
+}
+
+/** Creates or replaces the company code; the previous code stops working immediately. */
+export async function rotateLoginCode(
+  deps: OrgAdminDeps,
+  m: MemberPrincipal,
+  ctx: CommandContext,
+): Promise<IdempotentResult<SignInSettingsDto>> {
+  requireAdminWithMfa(m);
+  try {
+    return await runIdempotent(
+      deps.tenant,
+      tenantScope(m, 'org.login_code', ctx.idempotencyKey, null),
+      async (trx) => {
+        const loginCode = newLoginCode();
+        const r = await trx
+          .updateTable('umbrella.organizations')
+          .set({ login_code: loginCode })
+          .where('organization_id', '=', m.organizationId)
+          .executeTakeFirst();
+        if (Number(r.numUpdatedRows) !== 1)
+          throw new AppError('NOT_FOUND', 'Organization not found');
+        await appendAudit(trx, {
+          actorKind: 'member',
+          actorIdentityId: m.identityId,
+          actionKey: 'organization.login_code_rotated',
+          targetType: 'organization',
+          targetId: m.organizationId,
+          organizationId: m.organizationId,
+          productId: null,
+          requestId: ctx.requestId,
+          metadata: {},
+        });
+        return { status: 200, body: { loginCode } };
+      },
+    );
+  } catch (err) {
+    // A collision with another organization's code (about 1 in 10^12): the caller simply retries.
+    if ((err as { code?: unknown }).code === '23505') {
+      throw new AppError('CONFLICT', 'Please try again', { retryable: true });
+    }
+    throw err;
+  }
 }
 
 // ---- branches ----------------------------------------------------------------------------------

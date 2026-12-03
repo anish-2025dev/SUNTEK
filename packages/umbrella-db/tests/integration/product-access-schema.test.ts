@@ -225,6 +225,37 @@ describe('product access schema (migration 0010)', () => {
         ),
       ),
     ).toBe('42501');
+    // Organizations: only the employee sign-in code, only in the current organization.
+    expect(
+      (
+        await asTenant(a.organizationId, (c) =>
+          c.query(`update umbrella.organizations set login_code = $2 where organization_id = $1`, [
+            a.organizationId,
+            `T${randomBytes(4).toString('hex').toUpperCase()}`,
+          ]),
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect(
+      (
+        await asTenant(a.organizationId, (c) =>
+          c.query(
+            `update umbrella.organizations set login_code = 'ZZZZ9999' where organization_id = $1`,
+            [b.organizationId],
+          ),
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      await code(() =>
+        asTenant(a.organizationId, (c) =>
+          c.query(
+            `update umbrella.organizations set status = 'suspended' where organization_id = $1`,
+            [a.organizationId],
+          ),
+        ),
+      ),
+    ).toBe('42501');
     const ok = await asTenant(a.organizationId, (c) =>
       c.query(
         `update umbrella.branches set display_name = 'Renamed', version = version + 1 where branch_id = $1`,

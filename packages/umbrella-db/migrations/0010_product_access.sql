@@ -189,5 +189,7 @@ grant insert on umbrella.organization_memberships to umbrella_tenant_svc;
 grant update (status, is_admin, membership_version, updated_at, display_name_ciphertext)
   on umbrella.organization_memberships to umbrella_tenant_svc;
 grant insert, delete on umbrella.membership_roles to umbrella_tenant_svc;
+-- Owners and admins set the organization's employee sign-in code (phone OTP needs it).
+grant update (login_code) on umbrella.organizations to umbrella_tenant_svc;
 grant update (membership_version, updated_at) on umbrella.organization_memberships to umbrella_control_svc;
 grant update (updated_at) on umbrella.organization_memberships to umbrella_auth_svc;

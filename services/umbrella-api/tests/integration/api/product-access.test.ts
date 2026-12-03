@@ -479,6 +479,40 @@ describe('organization administration (/v1/me/org)', () => {
     expect((await asMember(plain, 'GET', '/v1/me/org/branches')).statusCode).toBe(200);
   });
 
+  it('lets owners and admins create and rotate the company sign-in code, per organization', async () => {
+    const org = await subscribedOrg();
+    const other = await subscribedOrg();
+    const plain = await memberOf(org.organizationId);
+    const adminM = await memberOf(org.organizationId, { admin: true });
+    const otherAdmin = await memberOf(other.organizationId, { admin: true });
+    expect((await asMember(plain, 'GET', '/v1/me/org/sign-in')).statusCode).toBe(403);
+    expect(
+      (await asMember(adminM, 'POST', '/v1/me/org/sign-in/login-code', { mfa: false })).statusCode,
+    ).toBe(403);
+    const before = await asMember(adminM, 'GET', '/v1/me/org/sign-in');
+    expect(before.json()).toEqual({ loginCode: null });
+    const key = `k_${randomUUID()}`;
+    const first = await asMember(adminM, 'POST', '/v1/me/org/sign-in/login-code', { key });
+    expect(first.statusCode).toBe(200);
+    const code = first.json<{ loginCode: string }>().loginCode;
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+    // Same key → same answer (no second rotation).
+    const replay = await asMember(adminM, 'POST', '/v1/me/org/sign-in/login-code', { key });
+    expect(replay.json<{ loginCode: string }>().loginCode).toBe(code);
+    const rotated = await asMember(adminM, 'POST', '/v1/me/org/sign-in/login-code');
+    expect(rotated.json<{ loginCode: string }>().loginCode).not.toBe(code);
+    expect((await asMember(adminM, 'GET', '/v1/me/org/sign-in')).json()).toEqual(rotated.json());
+    // The other organization is untouched.
+    expect((await asMember(otherAdmin, 'GET', '/v1/me/org/sign-in')).json()).toEqual({
+      loginCode: null,
+    });
+    const audit = await admin.query<{ n: number }>(
+      `select count(*)::int as n from umbrella.audit_events where organization_id = $1 and action_key = 'organization.login_code_rotated'`,
+      [org.organizationId],
+    );
+    expect(audit.rows[0]?.n).toBe(2);
+  });
+
   it('creates and versions branches, publishes branch events and enforces transitions', async () => {
     const org = await subscribedOrg();
     const adminM = await memberOf(org.organizationId, { admin: true });
