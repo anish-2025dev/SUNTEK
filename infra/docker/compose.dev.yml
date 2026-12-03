@@ -27,6 +27,8 @@ services:
     environment:
       VALKEY_UMBRELLA_PASSWORD: ${VALKEY_UMBRELLA_PASSWORD:?}
       VALKEY_HEALTHCHECK_PASSWORD: ${VALKEY_HEALTHCHECK_PASSWORD:?}
+      VALKEY_IDENTITY_PASSWORD: ${VALKEY_IDENTITY_PASSWORD:?}
+      VALKEY_GATEWAY_PASSWORD: ${VALKEY_GATEWAY_PASSWORD:?}
     volumes:
       - ./valkey/entrypoint.sh:/entrypoint.sh:ro
       - valkeydata:/data

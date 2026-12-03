@@ -20,7 +20,8 @@ export interface ServiceAppOptions {
   /** OpenAPI `components.securitySchemes`. */
   securitySchemes?: Record<
     string,
-    { type: 'http'; scheme: 'bearer'; bearerFormat?: string; description?: string }
+    | { type: 'http'; scheme: 'bearer'; bearerFormat?: string; description?: string }
+    | { type: 'apiKey'; in: 'cookie' | 'header'; name: string; description?: string }
   >;
 }
 

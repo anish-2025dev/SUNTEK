@@ -63,9 +63,12 @@ describe('TOTP (RFC 6238)', () => {
     const secret = generateTotpSecret();
     expect(base32Decode(base32Encode(secret)).equals(secret)).toBe(true);
     expect(base32Encode(Buffer.from('foobar'))).toBe('MZXW6YTBOI');
-    expect(otpauthUri(secret, 'Suntek', 'a@b.test')).toMatch(
-      /^otpauth:\/\/totp\/Suntek:a%40b\.test\?secret=/,
-    );
+    const uri = new URL(otpauthUri(secret, 'Suntek', 'a@b.test'));
+    expect(uri.protocol).toBe('otpauth:');
+    expect(uri.host).toBe('totp');
+    expect(uri.pathname).toBe('/Suntek:a%40b.test');
+    expect(uri.searchParams.get('secret')).toBe(base32Encode(secret));
+    expect(uri.searchParams.get('period')).toBe('30');
   });
 });
 

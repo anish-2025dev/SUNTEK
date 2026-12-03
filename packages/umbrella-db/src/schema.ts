@@ -158,6 +158,27 @@ export interface AuthorizationCodesTable {
   created_at: CreatedAt;
 }
 
+export interface RolesTable {
+  role_id: Generated<string>;
+  organization_id: string;
+  product_id: string;
+  role_key: string;
+  display_name: string;
+  is_system: Generated<boolean>;
+}
+
+export interface MembershipRolesTable {
+  membership_role_id: Generated<string>;
+  organization_id: string;
+  product_id: string;
+  membership_id: string;
+  role_id: string;
+  branch_id: string | null;
+  granted_by: string | null;
+  expires_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
 export interface OrganizationMembershipsTable {
   membership_id: Generated<string>;
   organization_id: string;
@@ -239,7 +260,6 @@ export interface CustomersTable {
   billing_country: Generated<string>;
   status: Generated<'pending' | 'active' | 'suspended' | 'closed'>;
   created_at: CreatedAt;
-  login_code: string | null;
 }
 
 export interface LegalEntitiesTable {
@@ -262,6 +282,7 @@ export interface OrganizationsTable {
   timezone: Generated<string>;
   status: Generated<'pending' | 'active' | 'suspended' | 'closed'>;
   created_at: CreatedAt;
+  login_code: string | null;
 }
 
 export interface BranchesTable {
@@ -406,6 +427,8 @@ export interface Database {
   'identity.consumed_refresh_tokens': ConsumedRefreshTokensTable;
   'identity.authorization_codes': AuthorizationCodesTable;
   'umbrella.organization_memberships': OrganizationMembershipsTable;
+  'umbrella.roles': RolesTable;
+  'umbrella.membership_roles': MembershipRolesTable;
   'umbrella.products': ProductsTable;
   'umbrella.product_plans': ProductPlansTable;
   'umbrella.telemetry_metric_catalog': TelemetryMetricCatalogTable;
