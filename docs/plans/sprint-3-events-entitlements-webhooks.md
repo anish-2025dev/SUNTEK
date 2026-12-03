@@ -1,6 +1,6 @@
 # Sprint 3: outbox relay, entitlement leases, webhooks, SDK publishing (analysis and plan)
 
-Status: planned (branch `feature/sprint-3-events-entitlements`, created from `dev` after PR #3 merges).
+Status: implemented on `feature/sprint-3-events-entitlements` (PR into `dev`); decisions in ADR 0010.
 
 Sources:
 
@@ -97,3 +97,21 @@ Sources:
 
 Additive: new workers, new tables and new internal endpoints. Disable the workers to stop
 publishing; outbox rows simply accumulate (bounded by volume) and resume when re-enabled.
+
+## 7. Progress log
+
+- **Migration 0008** (webhook tables, RLS, janitor grants): done. URL regex regression: fragments rejected.
+- **`services/outbox-relay`** (lease, XADD, ack, janitor) and **`packages/worker-kit`**: done. Exit
+  gate: a duplicate delivered ×5 has one effect.
+- **Internal entitlement resolve, lease signing, peer trust** (umbrella-api): done.
+- **`@suntek/entitlement-guard`**: done. Exit gate: Valkey down → `high` gets 503 and `read`/`low`
+  stay within grace.
+- **Webhook operator APIs, `services/webhook-dispatcher`, `verifyWebhook`**: done.
+- **SDK dry-run pack (every PR) and main-only publish workflow**: done. GitHub Packages has no npm
+  provenance, so traceability comes from SHA-256 checksums and the main-only workflow.
+- **E2E:** a suspension reaches a product guard within one stream read, and a signed webhook is
+  delivered to an HTTPS receiver (6/6 specs pass locally).
+- **Deferred to Sprint 4:**
+  - Per-endpoint circuit breaker beyond the retry schedule. The schedule plus the 4-per-endpoint
+    batch cap bound the load for now.
+  - Tenant self-service webhook registration (A4).
