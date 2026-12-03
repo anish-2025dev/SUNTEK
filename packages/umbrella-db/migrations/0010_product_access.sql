@@ -151,11 +151,22 @@ grant execute on function umbrella.revoke_member_sessions(uuid, text) to umbrell
 -- to the transaction-local tenant context; the tenant role gets nothing else from `identity`.
 create view umbrella.member_directory with (security_barrier = true) as
   select m.membership_id, m.organization_id, m.identity_id,
-         i.email_ciphertext, i.phone_ciphertext, (i.phone_verified_at is not null) as phone_verified
+         i.email_ciphertext, i.phone_ciphertext, (i.phone_verified_at is not null) as phone_verified,
+         (i.password_hash is not null) as has_password
     from umbrella.organization_memberships m
     join identity.identities i on i.identity_id = m.identity_id
    where m.organization_id = nullif(current_setting('app.current_organization_id', true), '')::uuid;
 grant select on umbrella.member_directory to umbrella_tenant_svc;
+-- The view runs with its owner's privileges and memberships FORCE RLS, so the owner needs a
+-- read policy bound to the same transaction-local tenant context (never wider).
+do $$
+begin
+  execute format(
+    'create policy organization_memberships_directory on umbrella.organization_memberships
+       for select to %I
+       using (organization_id = nullif(current_setting(''app.current_organization_id'', true), '''')::uuid)',
+    current_user);
+end $$;
 
 -- 6. Row-level security and grants.
 alter table umbrella.product_access_catalogs enable row level security;

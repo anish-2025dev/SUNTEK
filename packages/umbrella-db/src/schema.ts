@@ -220,6 +220,7 @@ export interface MemberDirectoryView {
   email_ciphertext: Buffer | null;
   phone_ciphertext: Buffer | null;
   phone_verified: boolean;
+  has_password: boolean;
 }
 
 export interface PlatformAdminSessionsTable {

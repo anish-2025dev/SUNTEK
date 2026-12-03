@@ -502,13 +502,18 @@ export async function updateMember(
     async (trx) => {
       const target = await repo.lockMember(trx, m.organizationId, membershipId);
       if (!target) throw new AppError('NOT_FOUND', 'Member not found');
-      checkVersion(target.membership_version, input.expectedVersion);
       if (input.status !== undefined || input.isAdmin !== undefined) assertCanManage(m, target);
       if (input.isAdmin !== undefined && !m.isOwner) {
         throw new AppError('FORBIDDEN', 'Only an owner can make or remove admins');
       }
+      checkVersion(target.membership_version, input.expectedVersion);
       if (input.isAdmin === true && target.status !== 'active') {
         throw new AppError('CONFLICT', 'Only an active member can become an admin');
+      }
+      if (input.isAdmin === true && !target.has_password) {
+        throw new AppError('CONFLICT', 'Admins need email and password sign-in first', {
+          details: { reason: 'credentials_required' },
+        });
       }
       if (input.status !== undefined && input.status !== target.status) {
         if (!MEMBER_TRANSITIONS[target.status]?.includes(input.status)) {
@@ -649,18 +654,25 @@ export async function grantRole(
     async (trx) => {
       const target = await repo.lockMember(trx, m.organizationId, membershipId);
       if (!target) throw new AppError('NOT_FOUND', 'Member not found');
+      if ((target.is_owner || target.is_admin) && !m.isOwner) {
+        throw new AppError('FORBIDDEN', 'Only an owner can change the roles of owners and admins');
+      }
       checkVersion(target.membership_version, input.expectedVersion);
       if (target.status === 'removed' || target.status === 'suspended') {
         throw new AppError('CONFLICT', `A ${target.status} member cannot receive roles`);
-      }
-      if ((target.is_owner || target.is_admin) && !m.isOwner) {
-        throw new AppError('FORBIDDEN', 'Only an owner can change the roles of owners and admins');
       }
       const role = await repo.findRole(trx, m.organizationId, input.roleId);
       if (!role) throw new AppError('NOT_FOUND', 'Role not found');
       if (role.retired_at !== null) throw new AppError('CONFLICT', 'This role has been retired');
       if (role.owner_only && !(target.is_owner && m.isOwner)) {
         throw new AppError('FORBIDDEN', 'This role can only be held by an owner');
+      }
+      // Roles that force a second factor need password sign-in: a phone-only member would be
+      // locked out (S2 P0A-10).
+      if (role.mfa_required && !target.has_password) {
+        throw new AppError('CONFLICT', 'This role needs email and password sign-in first', {
+          details: { reason: 'credentials_required' },
+        });
       }
       const subscribed = await repo.subscribedProducts(trx, m.organizationId);
       if (!subscribed.some((p) => p.product_id === role.product_id)) {
@@ -720,10 +732,10 @@ export async function revokeRole(
     async (trx) => {
       const target = await repo.lockMember(trx, m.organizationId, params.membershipId);
       if (!target) throw new AppError('NOT_FOUND', 'Member not found');
-      checkVersion(target.membership_version, input.expectedVersion);
       if ((target.is_owner || target.is_admin) && !m.isOwner) {
         throw new AppError('FORBIDDEN', 'Only an owner can change the roles of owners and admins');
       }
+      checkVersion(target.membership_version, input.expectedVersion);
       const removed = await repo.deleteGrant(
         trx,
         m.organizationId,

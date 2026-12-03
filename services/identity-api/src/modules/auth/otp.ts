@@ -1,8 +1,8 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { sql } from 'kysely';
-import { AppError } from '@suntek/contracts';
+import { AppError, EVENT_TYPES, membershipActivatedV1 } from '@suntek/contracts';
 import { lookupHash, normalizePhoneE164, randomToken, sha256 } from '@suntek/crypto-kit';
-import { appendAudit } from '@suntek/umbrella-db';
+import { appendAudit, appendOutbox } from '@suntek/umbrella-db';
 import { CUSTOMER_SESSION_DAYS, type IdentityDeps } from '../../deps.js';
 import { enforceLimits, limiterKey } from '../../security/limits.js';
 import { findActiveMembership, requiresMfa } from './repository.js';
@@ -53,11 +53,17 @@ export async function startOtp(
     .innerJoin('umbrella.organizations as o', 'o.organization_id', 'm.organization_id')
     .select(['i.identity_id', 'o.organization_id'])
     .where('i.phone_lookup_hash', '=', phoneHash)
-    .where('i.phone_verified_at', 'is not', null)
     .where('i.status', '=', 'active')
     .where('o.login_code', '=', loginCode.toUpperCase())
     .where('o.status', '=', 'active')
-    .where('m.status', '=', 'active')
+    // Active members with a verified phone, or members provisioned by phone (`invited`), whose
+    // first code both verifies the phone and activates the membership (plan sprint-5 A5).
+    .where((eb) =>
+      eb.or([
+        eb.and([eb('m.status', '=', 'active'), eb('i.phone_verified_at', 'is not', null)]),
+        eb('m.status', '=', 'invited'),
+      ]),
+    )
     .executeTakeFirst();
   if (!target) return { challengeId: decoyId, expiresInSeconds: OTP_TTL_SECONDS };
 
@@ -135,7 +141,12 @@ export async function verifyOtp(
     .executeTakeFirst();
   if (!org) throw fail();
   const membership = await findActiveMembership(deps.db, identityId, org.organization_id);
-  if (membership?.status !== 'active' || membership.org_status !== 'active') throw fail();
+  if (
+    (membership?.status !== 'active' && membership?.status !== 'invited') ||
+    membership.org_status !== 'active'
+  ) {
+    throw fail();
+  }
   if (await requiresMfa(deps.db, identityId)) {
     throw new AppError('FORBIDDEN', 'Use email, password and authenticator to sign in', {
       details: { reason: 'MFA_REQUIRED' },
@@ -148,6 +159,7 @@ export async function verifyOtp(
     .executeTakeFirstOrThrow();
 
   const refreshToken = randomToken(32);
+  let membershipVersion = Number(membership.membership_version);
   const sid = await deps.db.transaction().execute(async (trx) => {
     const consumed = await trx
       .updateTable('identity.otp_challenges')
@@ -156,6 +168,46 @@ export async function verifyOtp(
       .where('consumed_at', 'is', null)
       .executeTakeFirst();
     if (consumed.numUpdatedRows !== 1n) throw fail();
+    // The code proves possession of the phone: verify it and activate a phone-provisioned member.
+    await trx
+      .updateTable('identity.identities')
+      .set({ phone_verified_at: sql`coalesce(phone_verified_at, now())` })
+      .where('identity_id', '=', identityId)
+      .execute();
+    if (membership.status === 'invited') {
+      const activated = await trx
+        .updateTable('umbrella.organization_memberships')
+        .set({ status: 'active' })
+        .where('membership_id', '=', membership.membership_id)
+        .where('status', '=', 'invited')
+        .returning(['membership_version'])
+        .executeTakeFirst();
+      if (!activated) throw fail();
+      membershipVersion = Number(activated.membership_version);
+      await appendAudit(trx, {
+        actorKind: 'member',
+        actorIdentityId: identityId,
+        actionKey: 'membership.activated_by_otp',
+        targetType: 'membership',
+        targetId: membership.membership_id,
+        organizationId: org.organization_id,
+        productId: null,
+        requestId,
+      });
+      await appendOutbox(trx, {
+        aggregateType: 'membership',
+        aggregateId: membership.membership_id,
+        aggregateVersion: activated.membership_version,
+        eventType: EVENT_TYPES.membershipActivated,
+        payload: membershipActivatedV1.parse({
+          organizationId: org.organization_id,
+          membershipId: membership.membership_id,
+          isOwner: false,
+          membershipVersion,
+          activatedAt: new Date().toISOString(),
+        }),
+      });
+    }
     const parent = await trx
       .insertInto('identity.sessions')
       .values({
@@ -196,7 +248,7 @@ export async function verifyOtp(
     identity.issuer_subject,
     sid,
     org.organization_id,
-    Number(membership.membership_version),
+    membershipVersion,
     ['sms'],
   );
   return {

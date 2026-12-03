@@ -33,14 +33,17 @@ export async function findActiveMembership(db: Db, identityId: string, organizat
     .executeTakeFirst();
 }
 
-/** MFA is mandatory for owners and admins of any active membership (owner decision Q-8). */
+/**
+ * MFA is mandatory for owners and admins of any active membership, and for members holding a role
+ * whose product catalog marks it `mfaRequired` (owner decision Q-8).
+ */
 export async function requiresMfa(db: Db, identityId: string): Promise<boolean> {
   const row = await db
     .selectFrom('umbrella.organization_memberships as m')
     .leftJoin('umbrella.membership_roles as mr', 'mr.membership_id', 'm.membership_id')
     .leftJoin('umbrella.roles as r', 'r.role_id', 'mr.role_id')
     .select(
-      sql<boolean>`bool_or(m.is_owner or coalesce(r.role_key in ('admin', 'org_admin'), false))`.as(
+      sql<boolean>`bool_or(m.is_owner or m.is_admin or coalesce((r.mfa_required and r.retired_at is null) or r.role_key in ('admin', 'org_admin'), false))`.as(
         'required',
       ),
     )

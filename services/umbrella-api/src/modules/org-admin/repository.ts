@@ -78,6 +78,7 @@ const MEMBER_COLUMNS = [
   'd.email_ciphertext',
   'd.phone_ciphertext',
   'd.phone_verified',
+  'd.has_password',
 ] as const;
 
 function members(trx: Trx, organizationId: string) {
@@ -114,13 +115,20 @@ export async function findMember(trx: Trx, organizationId: string, membershipId:
 
 /** Locks the membership row: grants and member changes serialize per member (version checked). */
 export async function lockMember(trx: Trx, organizationId: string, membershipId: string) {
-  return trx
+  const row = await trx
     .selectFrom('umbrella.organization_memberships')
     .select(['membership_id', 'status', 'is_owner', 'is_admin', 'membership_version'])
     .where('organization_id', '=', organizationId)
     .where('membership_id', '=', membershipId)
     .forUpdate()
     .executeTakeFirst();
+  if (!row) return undefined;
+  const d = await trx
+    .selectFrom('umbrella.member_directory')
+    .select('has_password')
+    .where('membership_id', '=', membershipId)
+    .executeTakeFirst();
+  return { ...row, has_password: d?.has_password ?? false };
 }
 
 export async function insertInvitedMember(
