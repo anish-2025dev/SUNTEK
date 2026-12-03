@@ -167,9 +167,18 @@ Sprint 7, when the OCI tenancy details exist. Branch protection (required CI che
 - A sprint is done only when every CI gate passes locally with the exact `ci.yml` commands **after the
   final edit**, and then on GitHub Actions.
 
+- **Update 2026-12-03 (owner):** the Suntek Final Architecture Package is the **ultimate goal / feature
+  floor** ("update the ultimate goal but don't compromise with features"); each product and the
+  umbrella live in **separate repositories**; **ask the owner before creating repositories, sessions
+  or other chats**; save every plan and architecture before executing; analyse requirements and update
+  this context before each phase; put a `CLAUDE.md` in every new repository and branch. The
+  reconciled plan and the open owner questions R-1..R-6 are in
+  [`architecture/ECOSYSTEM_MULTI_REPO_PLAN.md`](architecture/ECOSYSTEM_MULTI_REPO_PLAN.md).
+
 ## 9. How to resume in a new session
 
-1. Read `CLAUDE.md`, this file, [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md),
+1. Read `CLAUDE.md`, this file, [`architecture/ECOSYSTEM_MULTI_REPO_PLAN.md`](architecture/ECOSYSTEM_MULTI_REPO_PLAN.md),
+   [`architecture/V4_DIGEST.md`](architecture/V4_DIGEST.md),
    [`roadmap.md`](roadmap.md) and the ADR index.
 2. `git fetch origin` and check the open PRs (`gh api repos/anish-2025dev/SUNTEK/pulls`); continue on
    the newest `feature/sprint-*` branch.
