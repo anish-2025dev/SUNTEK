@@ -7,6 +7,6 @@ umask 077
 cat > /tmp/users.acl <<ACL
 user default off
 user healthcheck on >${VALKEY_HEALTHCHECK_PASSWORD} ~__none__ -@all +ping
-user umbrella on >${VALKEY_UMBRELLA_PASSWORD} ~ent:* ~revoked:* ~stream:umbrella-* ~rl:umbrella:* ~idem:umbrella:* &* +@all -@admin -@dangerous
+user umbrella on >${VALKEY_UMBRELLA_PASSWORD} ~ent:* ~revoked:* ~stream:umbrella-* ~rl:umbrella:* ~idem:umbrella:* ~jti:umbrella:* &* +@all -@admin -@dangerous
 ACL
 exec valkey-server --aclfile /tmp/users.acl --appendonly yes --save ""

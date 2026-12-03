@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { fromDatabaseError } from './errors.js';
+import { fromDatabaseError } from '@suntek/http-kit';
 import { requestFingerprint, stableStringify } from './idempotency.js';
 import { canChangeProductStatus } from '../modules/products/service.js';
 
