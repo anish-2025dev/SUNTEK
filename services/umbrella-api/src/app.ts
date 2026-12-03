@@ -5,6 +5,7 @@ import type { AppConfig } from './config.js';
 import type { Databases } from './db/database.js';
 import type { ISecretProvider } from '@suntek/crypto-kit';
 import { createAdminGuard, type AdminAuthOptions } from './http/admin-auth.js';
+import { createMemberGuard } from './http/member-auth.js';
 import { requireServiceAssertions } from './http/service-assertion.js';
 import type { IObjectStore } from '@suntek/object-store';
 import { agreementRoutes } from './modules/agreements/routes.js';
@@ -12,6 +13,7 @@ import { auditRoutes } from './modules/audit/routes.js';
 import { entitlementRoutes } from './modules/entitlements/routes.js';
 import type { LeaseIssuer } from './modules/entitlements/service.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { meRoutes } from './modules/me/routes.js';
 import { manifestRoutes } from './modules/manifests/routes.js';
 import { organizationRoutes } from './modules/organizations/routes.js';
 import type { RevocationSink } from './modules/organizations/service.js';
@@ -74,6 +76,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.decorateRequest('admin', null);
   app.decorateRequest('serviceAssertion', null);
+  app.decorateRequest('member', null);
   captureRawBody(app);
   if (deps.serviceAssertions) {
     requireServiceAssertions(app, deps.serviceAssertions, new Set(deps.peers?.keys() ?? []));
@@ -91,6 +94,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(subscriptionRoutes(adminDeps));
   await app.register(manifestRoutes(adminDeps));
   await app.register(agreementRoutes({ ...adminDeps, objectStore: deps.objectStore }));
+  await app.register(
+    meRoutes({
+      tenant: deps.dbs.tenant,
+      guard: createMemberGuard(deps.dbs.tenant),
+      objectStore: deps.objectStore,
+    }),
+  );
   await app.register(auditRoutes(adminDeps));
   await app.register(
     webhookRoutes({

@@ -252,6 +252,16 @@ export interface ProductAgreementsTable {
 }
 
 /** Append-only owner sign-offs. */
+/** Read-only view: live sessions of the current RLS organization (migration 0009). */
+export interface MemberSessionContextView {
+  sid: string;
+  organization_id: string;
+  membership_id: string;
+  identity_id: string;
+  issuer_subject: string;
+  identity_status: 'active' | 'locked' | 'disabled';
+}
+
 export interface AgreementAcceptancesTable {
   acceptance_id: Generated<string>;
   organization_id: string;
@@ -510,6 +520,7 @@ export interface Database {
   'identity.consumed_refresh_tokens': ConsumedRefreshTokensTable;
   'identity.authorization_codes': AuthorizationCodesTable;
   'umbrella.organization_memberships': OrganizationMembershipsTable;
+  'umbrella.member_session_context': MemberSessionContextView;
   'umbrella.roles': RolesTable;
   'umbrella.membership_roles': MembershipRolesTable;
   'umbrella.products': ProductsTable;

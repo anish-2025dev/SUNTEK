@@ -131,4 +131,64 @@ describe('console/shell schema (migration 0009)', () => {
     );
     expect(r.rows.map((x) => x.sid)).toEqual([sid]);
   });
+
+  it('exposes member sessions to the tenant role only through the org-scoped view', async () => {
+    const orgA = await createOrg(admin);
+    const orgB = await createOrg(admin);
+    const sessionIn = async (orgId: string, revoked = false) => {
+      const identityId = await createIdentity(admin);
+      const membershipId = await createMembership(admin, orgId, identityId);
+      const r = await admin.query<{ sid: string }>(
+        `insert into identity.sessions (identity_id, organization_id, membership_id, token_family_id, refresh_token_hash, expires_at, revoked_at)
+         values ($1, $2, $3, $4, $5, now() + interval '1 day', $6) returning sid`,
+        [
+          identityId,
+          orgId,
+          membershipId,
+          randomUUID(),
+          randomBytes(32),
+          revoked ? new Date() : null,
+        ],
+      );
+      return r.rows[0]?.sid ?? '';
+    };
+    const liveA = await sessionIn(orgA.organizationId);
+    await sessionIn(orgA.organizationId, true);
+    await sessionIn(orgB.organizationId);
+    const tenant = t.pool('umbrella_tenant_svc', 1);
+    const client = await tenant.connect();
+    try {
+      const noContext = await client.query('select sid from umbrella.member_session_context');
+      expect(noContext.rowCount).toBe(0);
+      await client.query('begin');
+      await client.query(`select set_config('app.current_organization_id', $1, true)`, [
+        orgA.organizationId,
+      ]);
+      const seen = await client.query<{ sid: string }>(
+        'select sid from umbrella.member_session_context',
+      );
+      expect(seen.rows.map((r) => r.sid)).toEqual([liveA]);
+      await client.query('commit');
+      const cols = await client.query<{ column_name: string }>(
+        `select column_name from information_schema.columns where table_schema = 'umbrella' and table_name = 'member_session_context' order by 1`,
+      );
+      expect(cols.rows.map((c) => c.column_name)).toEqual([
+        'identity_id',
+        'identity_status',
+        'issuer_subject',
+        'membership_id',
+        'organization_id',
+        'sid',
+      ]);
+      expect(await code(() => client.query('select 1 from identity.sessions limit 1'))).toBe(
+        '42501',
+      );
+      const priv = await client.query<{ w: boolean }>(
+        `select has_table_privilege('umbrella.member_session_context', 'INSERT, UPDATE, DELETE') as w`,
+      );
+      expect(priv.rows[0]?.w).toBe(false);
+    } finally {
+      client.release();
+    }
+  });
 });

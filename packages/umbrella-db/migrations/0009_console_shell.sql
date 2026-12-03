@@ -62,3 +62,17 @@ grant select on umbrella.product_manifests to umbrella_tenant_svc;
 -- the control plane can see which sessions exist for an org and mark them revoked, nothing else.
 grant select (sid, organization_id, revoked_at) on identity.sessions to umbrella_control_svc;
 grant update (revoked_at, revoke_reason, refresh_token_hash) on identity.sessions to umbrella_control_svc;
+
+-- Staff shell (/v1/me): resolve the gateway assertion's opaque subject and session to a membership
+-- without granting the tenant role anything in the identity schema. The view (owner's privileges,
+-- security_barrier) exposes only live sessions of the organization in the transaction-local RLS
+-- context, and only identifiers: no contact data, no token material.
+create view umbrella.member_session_context with (security_barrier = true) as
+  select s.sid, s.organization_id, s.membership_id, s.identity_id,
+         i.issuer_subject, i.status as identity_status
+    from identity.sessions s
+    join identity.identities i on i.identity_id = s.identity_id
+   where s.organization_id = nullif(current_setting('app.current_organization_id', true), '')::uuid
+     and s.revoked_at is null
+     and s.expires_at > now();
+grant select on umbrella.member_session_context to umbrella_tenant_svc;
