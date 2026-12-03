@@ -197,6 +197,7 @@ export async function verifyOtp(
     sid,
     org.organization_id,
     Number(membership.membership_version),
+    ['sms'],
   );
   return {
     ...t,

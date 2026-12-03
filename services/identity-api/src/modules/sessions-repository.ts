@@ -17,6 +17,8 @@ export interface LockedSession {
   /** Operator only. */
   adminId: string | null;
   expiresAt: Date;
+  /** The session passed a second factor (customer `mfa_verified_at`; operators always). */
+  mfaVerified: boolean;
 }
 
 export async function lockByHash(trx: Transaction<Database>, kind: SessionKind, hash: Buffer) {
@@ -73,6 +75,7 @@ interface CustomerRow {
   membership_id: string | null;
   parent_sid: string | null;
   expires_at: Date;
+  mfa_verified_at: Date | null;
 }
 function toCustomer(r: CustomerRow | undefined): LockedSession | null {
   if (!r) return null;
@@ -87,6 +90,7 @@ function toCustomer(r: CustomerRow | undefined): LockedSession | null {
     parentSid: r.parent_sid,
     adminId: null,
     expiresAt: r.expires_at,
+    mfaVerified: r.mfa_verified_at !== null,
   };
 }
 interface OperatorRow {
@@ -110,6 +114,7 @@ function toOperator(r: OperatorRow | undefined): LockedSession | null {
     parentSid: null,
     adminId: r.admin_id,
     expiresAt: r.expires_at,
+    mfaVerified: true,
   };
 }
 

@@ -4,6 +4,17 @@ import type { ISigner } from '@suntek/key-signer';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 900;
 
+/**
+ * Authentication methods (RFC 8176) carried as `amr` on organization tokens, so downstream services
+ * can require a second factor (e.g. owner agreement sign-off) without reading identity sessions.
+ */
+export type Amr = readonly ('pwd' | 'otp' | 'sms')[];
+
+/** `pwd` sign-in, plus `otp` once the (parent) session passed TOTP. */
+export function passwordAmr(mfaVerified: boolean): Amr {
+  return mfaVerified ? ['pwd', 'otp'] : ['pwd'];
+}
+
 export interface IssuedToken {
   accessToken: string;
   tokenType: 'Bearer';
@@ -12,7 +23,7 @@ export interface IssuedToken {
 
 /**
  * Access tokens (V4 §8): ES256, 15 min, `iss`, opaque `sub`, `aud`, `sid`, `jti`, `iat`, `nbf`,
- * `exp`, plus `org_id` + `membership_version` for organization tokens and `adm` for operators.
+ * `exp`, plus `org_id`, `membership_version` and `amr` for organization tokens and `adm` for operators.
  * No permission arrays: services resolve permissions from `membership_version`.
  */
 export class TokenIssuer {
@@ -51,10 +62,10 @@ export class TokenIssuer {
     sid: string,
     organizationId: string,
     membershipVersion: number,
-    extra: Record<string, unknown> = {},
+    amr: Amr,
   ): Promise<IssuedToken> {
     return this.issue(audience, subject, {
-      ...extra,
+      amr: [...amr],
       sid,
       org_id: organizationId,
       membership_version: membershipVersion,

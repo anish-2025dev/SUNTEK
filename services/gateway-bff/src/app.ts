@@ -106,8 +106,12 @@ async function proxy(deps: GatewayDeps, req: FastifyRequest, reply: FastifyReply
     const p = await authenticate(deps, req, route);
     const orgId = p.claims.org_id;
     const membershipVersion = p.claims.membership_version;
-    const extra: Record<string, string> = {};
+    const extra: Record<string, string | boolean> = {};
     if (typeof p.claims.adm === 'string') extra.adm = p.claims.adm;
+    // Second-factor evidence for downstream step-up checks (RFC 8176 `amr` on the user token).
+    if (typeof orgId === 'string') {
+      extra.mfa = Array.isArray(p.claims.amr) && p.claims.amr.includes('otp');
+    }
     headers[ASSERTION_HEADER] = await mintAssertion(deps.signer, {
       issuer: deps.gatewayIssuer,
       audience: route.assertionAudience,
