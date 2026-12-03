@@ -160,3 +160,7 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never load `pgcrypto` or define duplicate unique columns (`UNIQUE(id, id)`) in PostgreSQL 18: use built-in `uuidv7()` for event/audit/session tables and `gen_random_uuid()` for entities.
 - Never place custom extension fields (like `source` or `attribution`) inside strict runtime manifests when a tool/validator rejects unknown keys; isolate metadata in dedicated sidecars or schemas.
 - Never verify partial or mocked test runs as full passes: run the exact CI command and flags locally after the final edit.
+- Never assume MinIO images are pullable for dev/CI: community images were withdrawn; use SeaweedFS S3 behind `IObjectStore` (ADR 0008).
+- Never pick TypeScript 7 (native) while `typescript-eslint` peers require `<6.1`; check peer ranges before bumping the compiler.
+- Never ship `npm`/`corepack` or a package manager in runtime images; use distroless non-root runtimes and scan with Trivy `--ignore-unfixed`.
+- Never let integration tests rotate cluster-global role passwords: reuse configured passwords so dev/E2E databases on the same server keep working.
