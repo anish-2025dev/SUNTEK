@@ -6,6 +6,8 @@ import {
   encodeCursor,
   pageQuerySchema,
   subscriptionStateChangedV1,
+  organizationOnboardedV1,
+  productStatusChangedV1,
   toErrorEnvelope,
 } from './index.js';
 
@@ -69,6 +71,7 @@ describe('subscription.state_changed.v1', () => {
     subscriptionId: '0193a1b2-0000-7000-8000-000000000003',
     fromState: 'active',
     toState: 'read_only',
+    reasonCategory: 'commercial',
     version: 43,
     changedAt: '2026-12-03T05:00:00.000Z',
   };
@@ -80,5 +83,41 @@ describe('subscription.state_changed.v1', () => {
     expect(subscriptionStateChangedV1.safeParse({ ...base, toState: 'paused' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('event payloads are PII-free and strict', () => {
+  it('rejects unknown keys on every umbrella event', () => {
+    const at = '2026-12-03T05:00:00.000Z';
+    const id = '0193a1b2-0000-7000-8000-000000000001';
+    expect(
+      organizationOnboardedV1.safeParse({
+        organizationId: id,
+        customerId: id,
+        productKeys: ['hrs'],
+        onboardedAt: at,
+        billingEmail: 'a@b.co',
+      }).success,
+    ).toBe(false);
+    expect(
+      productStatusChangedV1.safeParse({
+        productId: id,
+        productKey: 'hrs',
+        fromStatus: 'active',
+        toStatus: 'maintenance',
+        version: 2,
+        changedAt: at,
+      }).success,
+    ).toBe(true);
+    expect(
+      productStatusChangedV1.safeParse({
+        productId: id,
+        productKey: 'hrs',
+        fromStatus: 'active',
+        toStatus: 'paused',
+        version: 2,
+        changedAt: at,
+      }).success,
+    ).toBe(false);
   });
 });

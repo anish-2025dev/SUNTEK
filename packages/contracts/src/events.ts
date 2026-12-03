@@ -1,23 +1,82 @@
 import { z } from 'zod';
-import { SUBSCRIPTION_STATES } from './subscription.js';
+import { REASON_CATEGORIES, SUBSCRIPTION_STATES } from './subscription.js';
 
-/** Event contracts published through the outbox to `stream:umbrella-events` (V4 §10). */
+/**
+ * Event contracts published through the outbox to `stream:umbrella-events` (V4 §10). Payloads are
+ * strict and PII-free: identifiers, keys and states only.
+ */
+const productKey = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/);
+const version = z.number().int().positive();
+const at = z.iso.datetime({ offset: true });
+
 export const subscriptionStateChangedV1 = z
   .object({
     organizationId: z.uuid(),
     productId: z.uuid(),
-    productKey: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/),
+    productKey,
     subscriptionId: z.uuid(),
     fromState: z.enum(SUBSCRIPTION_STATES).nullable(),
     toState: z.enum(SUBSCRIPTION_STATES),
-    version: z.number().int().positive(),
-    changedAt: z.iso.datetime({ offset: true }),
+    reasonCategory: z.enum(REASON_CATEGORIES),
+    version,
+    changedAt: at,
   })
   .strict();
 export type SubscriptionStateChangedV1 = z.infer<typeof subscriptionStateChangedV1>;
 
+export const subscriptionLegalHoldChangedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    productId: z.uuid(),
+    productKey,
+    subscriptionId: z.uuid(),
+    legalHold: z.boolean(),
+    version,
+    changedAt: at,
+  })
+  .strict();
+export type SubscriptionLegalHoldChangedV1 = z.infer<typeof subscriptionLegalHoldChangedV1>;
+
+export const organizationOnboardedV1 = z
+  .object({
+    organizationId: z.uuid(),
+    customerId: z.uuid(),
+    productKeys: z.array(productKey).max(50),
+    onboardedAt: at,
+  })
+  .strict();
+export type OrganizationOnboardedV1 = z.infer<typeof organizationOnboardedV1>;
+
+export const PRODUCT_STATUSES = ['draft', 'active', 'maintenance', 'retired'] as const;
+export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
+
+export const productRegisteredV1 = z
+  .object({
+    productId: z.uuid(),
+    productKey,
+    integrationMode: z.enum(['first_party', 'standalone']),
+    status: z.enum(PRODUCT_STATUSES),
+    registeredAt: at,
+  })
+  .strict();
+export type ProductRegisteredV1 = z.infer<typeof productRegisteredV1>;
+
+export const productStatusChangedV1 = z
+  .object({
+    productId: z.uuid(),
+    productKey,
+    fromStatus: z.enum(PRODUCT_STATUSES),
+    toStatus: z.enum(PRODUCT_STATUSES),
+    version,
+    changedAt: at,
+  })
+  .strict();
+export type ProductStatusChangedV1 = z.infer<typeof productStatusChangedV1>;
+
 export const EVENT_TYPES = {
   subscriptionStateChanged: 'subscription.state_changed.v1',
+  subscriptionLegalHoldChanged: 'subscription.legal_hold_changed.v1',
   organizationOnboarded: 'organization.onboarded.v1',
   productRegistered: 'product.registered.v1',
+  productStatusChanged: 'product.status_changed.v1',
 } as const;
