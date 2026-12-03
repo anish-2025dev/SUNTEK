@@ -29,6 +29,7 @@ const SDK = [
   'service-assertion',
   'auth-client',
   'entitlement-guard',
+  'access-context',
   'http-kit',
   'redis-kit',
   'crypto-kit',
