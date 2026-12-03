@@ -2,6 +2,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '@suntek/contracts';
 import { loadConfig } from '../../src/config.js';
+import { HttpSinkSmsSender } from '../../src/sms/sms.js';
 import { assertCsrf, clearCookie, readCookie, setCookie } from '../../src/security/cookies.js';
 import { limiterKey } from '../../src/security/limits.js';
 import { hashPassword, passwordProblems, verifyPassword } from '../../src/security/passwords.js';
@@ -120,6 +121,32 @@ describe('config', () => {
         COOKIE_SECURE: 'false',
       }),
     ).toThrow(/COOKIE_SECURE/);
+  });
+  it('allows the SMS sink only on loopback in development or test', () => {
+    const sink = { ...base, SMS_PROVIDER: 'sink', SMS_SINK_URL: 'http://127.0.0.1:4620/sms' };
+    expect(loadConfig({ ...sink, APP_ENV: 'test' }).SMS_PROVIDER).toBe('sink');
+    expect(() => loadConfig({ ...sink, APP_ENV: 'production' })).toThrow(/SMS_SINK_URL/);
+    expect(() => loadConfig({ ...sink, APP_ENV: 'demo' })).toThrow(/SMS_SINK_URL/);
+    for (const url of ['http://sms.example.com/x', 'https://127.0.0.1/x', 'http://10.0.0.5/x']) {
+      expect(() => loadConfig({ ...sink, SMS_SINK_URL: url })).toThrow(/SMS_SINK_URL/);
+    }
+    expect(() => loadConfig({ ...base, SMS_PROVIDER: 'sink' })).toThrow(/SMS_SINK_URL/);
+  });
+  it('posts codes to the sink with a timeout and fails on errors', async () => {
+    const calls: { url: string; body: string }[] = [];
+    let status = 204;
+    const fetchImpl = ((url: string, init: RequestInit) => {
+      calls.push({ url, body: init.body as string });
+      return Promise.resolve(new Response(null, { status }));
+    }) as unknown as typeof fetch;
+    const sender = new HttpSinkSmsSender('http://localhost:4620/sms', fetchImpl);
+    await sender.sendOtp('+919876543210', '123456');
+    expect(calls).toEqual([
+      { url: 'http://localhost:4620/sms', body: '{"phone":"+919876543210","code":"123456"}' },
+    ]);
+    status = 500;
+    await expect(sender.sendOtp('+919876543210', '123456')).rejects.toThrow(/500/);
+    expect(() => new HttpSinkSmsSender('http://example.com/sms')).toThrow(/loopback/);
   });
   it('names invalid variables without echoing their values', () => {
     try {

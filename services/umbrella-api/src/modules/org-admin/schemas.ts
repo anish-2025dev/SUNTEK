@@ -84,6 +84,11 @@ export const roleSchema = z.object({
   ownerOnly: z.boolean(),
 });
 export type RoleDto = z.infer<typeof roleSchema>;
+/** Subscribed products that define roles (an active access catalog), any integration mode. */
+export const orgProductListSchema = z.object({
+  items: z.array(z.object({ productKey: z.string(), displayName: z.string() })),
+});
+export type OrgProductListDto = z.infer<typeof orgProductListSchema>;
 export const roleListSchema = z.object({ items: z.array(roleSchema) });
 export const roleQuerySchema = z
   .object({ productKey: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/) })

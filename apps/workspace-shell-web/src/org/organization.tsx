@@ -40,7 +40,6 @@ export function OrganizationArea({ api, workspace }: { api: ApiClient; workspace
           element={
             <MemberDetailPage
               api={api}
-              products={workspace.products}
               canManage={canManage}
               self={workspace.member.membershipId}
             />

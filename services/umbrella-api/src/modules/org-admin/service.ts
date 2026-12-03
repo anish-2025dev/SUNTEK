@@ -35,6 +35,7 @@ import type {
   GrantRoleInput,
   MemberDetailDto,
   MemberDto,
+  OrgProductListDto,
   ProvisionPhoneMemberInput,
   RevokeRoleInput,
   RoleDto,
@@ -675,6 +676,21 @@ export async function updateMember(
 // ---- roles -------------------------------------------------------------------------------------
 
 /** System roles of a subscribed product, materialized from the active access catalog on demand. */
+export async function listRoleProducts(
+  tenant: Kysely<Database>,
+  m: MemberPrincipal,
+): Promise<OrgProductListDto> {
+  requireAdminWithMfa(m);
+  const products = await withTenant(tenant, m.organizationId, (trx) =>
+    repo.subscribedProducts(trx, m.organizationId),
+  );
+  return {
+    items: products
+      .filter((p) => p.active_access_catalog_id !== null)
+      .map((p) => ({ productKey: p.product_key, displayName: p.display_name })),
+  };
+}
+
 export async function listRoles(
   deps: OrgAdminDeps,
   m: MemberPrincipal,

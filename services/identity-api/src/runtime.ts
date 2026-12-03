@@ -8,7 +8,7 @@ import type { IdentityConfig } from './config.js';
 import type { IdentityDeps } from './deps.js';
 import { RevocationPublisher } from './modules/revocation.js';
 import { ACCESS_TOKEN_TTL_SECONDS, TokenIssuer } from './security/tokens.js';
-import { FakeSmsSender, Msg91SmsSender } from './sms/sms.js';
+import { FakeSmsSender, HttpSinkSmsSender, Msg91SmsSender } from './sms/sms.js';
 
 /** Wires real adapters from configuration (used by server.ts; tests build deps directly). */
 export async function createRuntime(
@@ -33,7 +33,9 @@ export async function createRuntime(
   const sms =
     config.SMS_PROVIDER === 'msg91' && config.MSG91_AUTH_KEY && config.MSG91_TEMPLATE_ID
       ? new Msg91SmsSender({ authKey: config.MSG91_AUTH_KEY, templateId: config.MSG91_TEMPLATE_ID })
-      : new FakeSmsSender();
+      : config.SMS_PROVIDER === 'sink' && config.SMS_SINK_URL
+        ? new HttpSinkSmsSender(config.SMS_SINK_URL)
+        : new FakeSmsSender();
   const deps: IdentityDeps = {
     settings: config,
     db,

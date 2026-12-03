@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { Banner, Button, Field, Table, useCommand, usePaged, type ApiClient } from '@suntek/ui';
-import type { WorkspaceProduct } from '../api-types.js';
 import { ErrorNote, isConflict, Select, StatusTag } from './common.js';
 import { memberLabel } from './members.js';
-import type { Branch, Grant, MemberDetail, Role } from './types.js';
+import type { Branch, Grant, MemberDetail, OrgProduct, Role } from './types.js';
 
 type Load =
   { kind: 'loading' } | { kind: 'ready'; member: MemberDetail } | { kind: 'error'; error: unknown };
@@ -36,7 +35,7 @@ function GrantRole({
 }: {
   api: ApiClient;
   member: MemberDetail;
-  products: readonly WorkspaceProduct[];
+  products: readonly OrgProduct[];
   branches: readonly Branch[];
   onChanged: () => void;
 }) {
@@ -87,7 +86,7 @@ function GrantRole({
     if (r.ok || isConflict(r.error)) onChanged();
   };
 
-  if (products.length === 0) return <p>Your organization has no products with roles yet.</p>;
+  if (products.length === 0) return <p>None of your products offers roles yet.</p>;
   return (
     <form onSubmit={(e) => void submit(e)} aria-labelledby="grant-title" data-testid="grant-role">
       <h2 id="grant-title">Give a product role</h2>
@@ -139,19 +138,36 @@ function GrantRole({
   );
 }
 
+function useRoleProducts(api: ApiClient, enabled: boolean): OrgProduct[] {
+  const [items, setItems] = useState<OrgProduct[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    api
+      .get<{ items: OrgProduct[] }>('/v1/me/org/products')
+      .then((r) => {
+        if (live) setItems(r.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, enabled]);
+  return items;
+}
+
 export function MemberDetailPage({
   api,
-  products,
   canManage,
   self,
 }: {
   api: ApiClient;
-  products: readonly WorkspaceProduct[];
   canManage: boolean;
   self: string;
 }) {
   const { membershipId = '' } = useParams();
   const { state, reload } = useMember(api, membershipId);
+  const products = useRoleProducts(api, canManage);
   const branches = usePaged<Branch>(api, '/v1/me/org/branches');
   const change = useCommand();
   const revoke = useCommand();

@@ -640,9 +640,14 @@ describe('organization administration (/v1/me/org)', () => {
   });
 
   it('grants and revokes roles under version checks; parallel grants on one version → 201 + 409', async () => {
-    const org = await subscribedOrg();
+    const org = await subscribedOrg([hrs, opr]);
     const adminM = await memberOf(org.organizationId, { admin: true });
     const target = await memberOf(org.organizationId, { password: false });
+    // Only subscribed products that define roles are offered (opr has no catalog).
+    const products = await asMember(adminM, 'GET', '/v1/me/org/products');
+    expect(
+      products.json<{ items: { productKey: string }[] }>().items.map((p) => p.productKey),
+    ).toEqual([hrs.productKey]);
     const roles = (
       await asMember(adminM, 'GET', `/v1/me/org/roles?productKey=${hrs.productKey}`)
     ).json<{

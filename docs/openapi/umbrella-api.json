@@ -6873,6 +6873,57 @@
         }
       }
     },
+    "/v1/me/org/products": {
+      "get": {
+        "operationId": "listOrgRoleProducts",
+        "summary": "Subscribed products whose roles can be granted",
+        "tags": [
+          "organization"
+        ],
+        "security": [
+          {
+            "serviceAssertion": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "productKey": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "productKey",
+                          "displayName"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/org/roles": {
       "get": {
         "operationId": "listOrgRoles",

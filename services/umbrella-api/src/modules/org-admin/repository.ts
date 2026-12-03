@@ -196,9 +196,16 @@ export async function subscribedProducts(trx: Trx, organizationId: string) {
   return trx
     .selectFrom('umbrella.subscriptions as s')
     .innerJoin('umbrella.products as p', 'p.product_id', 's.product_id')
-    .select(['p.product_id', 'p.product_key', 'p.active_access_catalog_id', 's.state'])
+    .select([
+      'p.product_id',
+      'p.product_key',
+      'p.display_name',
+      'p.active_access_catalog_id',
+      's.state',
+    ])
     .where('s.organization_id', '=', organizationId)
     .where('s.state', 'not in', ['deactivated', 'archived_deleted'])
+    .orderBy('p.product_key')
     .execute();
 }
 

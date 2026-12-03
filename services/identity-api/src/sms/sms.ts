@@ -58,3 +58,40 @@ export class Msg91SmsSender implements ISmsSender {
     if (!res.ok) throw new Error(`msg91 responded ${String(res.status)}`);
   }
 }
+
+/** Hosts a test sink may live on: the codes it receives must never leave the machine. */
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+export function isLoopbackUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' && LOOPBACK.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Development/test sender that POSTs `{ phone, code }` to a loopback sink (an end-to-end test
+ * harness standing in for the SMS provider). Refused by config outside development/test.
+ */
+export class HttpSinkSmsSender implements ISmsSender {
+  constructor(
+    private readonly url: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {
+    if (!isLoopbackUrl(url)) throw new Error('SMS sink must be a loopback http URL');
+  }
+
+  async sendOtp(phone: string, code: string, signal?: AbortSignal): Promise<void> {
+    const timeout = AbortSignal.timeout(2_000);
+    const res = await this.fetchImpl(this.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone, code }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      redirect: 'error',
+    });
+    if (!res.ok) throw new Error(`sms sink responded ${String(res.status)}`);
+  }
+}

@@ -47,3 +47,8 @@ export interface Role {
   mfaRequired: boolean;
   ownerOnly: boolean;
 }
+
+export interface OrgProduct {
+  productKey: string;
+  displayName: string;
+}

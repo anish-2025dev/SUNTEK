@@ -79,6 +79,9 @@ function fakeApi(
     if (path === `/v1/me/org/members/${MEMBER}`) return Promise.resolve(detail);
     if (path.startsWith('/v1/me/org/roles')) return Promise.resolve({ items: [role] });
     if (path === '/v1/me/org/sign-in') return Promise.resolve({ loginCode: null });
+    if (path === '/v1/me/org/products') {
+      return Promise.resolve({ items: [{ productKey: 'suntek-hrs', displayName: 'HRS' }] });
+    }
     return Promise.reject(new Error(`unexpected GET ${path}`));
   });
   const post = vi.fn(overrides.post ?? (() => Promise.resolve(detail)));

@@ -11,6 +11,7 @@ import {
   grantRoleBody,
   memberDetailSchema,
   memberPageSchema,
+  orgProductListSchema,
   memberParams,
   provisionPhoneMemberBody,
   revokeRoleBody,
@@ -220,6 +221,21 @@ export function orgAdminRoutes(deps: OrgAdminDeps & { guard: MemberGuard }): Fas
         markReplay(reply, r);
         return reply.code(200).send(r.body);
       },
+    );
+
+    app.get(
+      '/v1/me/org/products',
+      {
+        preHandler: guard,
+        schema: {
+          operationId: 'listOrgRoleProducts',
+          summary: 'Subscribed products whose roles can be granted',
+          tags,
+          security,
+          response: { 200: orgProductListSchema },
+        },
+      },
+      (req) => service.listRoleProducts(deps.tenant, member(req)),
     );
 
     app.get(
