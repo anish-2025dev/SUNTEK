@@ -1,0 +1,143 @@
+# Suntek Ecosystem — Project Context (living record)
+
+> Read this first. It records what is built, every owner decision and its reason, and what is not
+> built yet. Update it in the same pull request whenever a feature, decision or deployment fact
+> changes. The canonical architecture is
+> [`docs/architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf`](architecture/SUNTEK_UMBRELLA_MASTER_ARCHITECTURE_V4.pdf)
+> ("V4"); `CLAUDE.md` holds the engineering rules; ADRs in [`docs/adr`](adr/README.md) record every
+> deliberate departure from V4.
+
+## 1. Goal
+
+Suntek is a multi-tenant, multi-product B2B SaaS company. One **Umbrella Control Plane** (operator
+console + control-plane API) and one **shared Identity/OIDC platform (ES256)** govern:
+
+- **First-party integrated products** — Suntek-HRS (HR, geofence/OTP attendance, statutory payroll)
+  and HealthOS / Suntek-OPR (OPD/IPD, clinical, lab, pharmacy, isolated Patient Portal and WhatsApp),
+  plus future products (Retail, Manufacturing).
+- **Standalone / external apps** — desktop POS, mobile and spinoffs via OIDC + PKCE (S256), signed
+  offline Entitlement Leases and HMAC-signed webhooks.
+
+Operators register products and plans without changing Umbrella code, onboard customer hierarchies
+(Customer Account → optional Group → Legal Entity → Operating Organization → Branches, with a 1-form
+fast path), subscribe one organization to one or many products, and control each subscription with a
+single 7-state toggle (`trial`, `active`, `grace_period`, `read_only`, `suspended`, `deactivated`,
+`archived_deleted`) with real-time enforcement, immutable agreements, maintenance mode, customer-
+approved break-glass support, Razorpay/Stripe dunning and zero-PII telemetry. Hosting starts near-zero
+cost on Oracle Cloud (Mumbai/Hyderabad) and stays portable to Azure Central India through adapters.
+
+## 2. Repository facts (owner, 2026-12-03)
+
+- **`anish-2025dev/SUNTEK` is the main repository** for the whole ecosystem, built from the root as a
+  pnpm monorepo. The repository is **public** for now.
+- **`Health-OPR` is out of scope.** It is a different architecture; nothing is ported from it
+  automatically. (V4 §12's reuse matrix is treated as background only.)
+- Branches: `main` (releases only), `qa` (staging), `dev` (integration). Work happens on `feature/*`
+  or `fix/*` branches; every pull request targets **`dev`**. `main` receives only promotion PRs from
+  `dev`/`qa`. Conventional commits are required.
+- Current build focus: **the Umbrella** (control plane, identity, gateway, shared SDKs, consoles).
+  Product planes (Suntek-HRS, HealthOS) come after the Umbrella is complete.
+
+## 3. Owner decisions on V4 contradictions (2026-12-03)
+
+| #   | Topic                      | Decision                                                                                                                                                                                                                                                                                                          |
+| --- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Identity database          | Identity tables live in `umbrella_db` under a separate **`identity` schema**, accessed by the `umbrella_auth_svc` role. Physical DB separation can follow later via expand-and-contract. ([ADR 0003](adr/0003-identity-schema-in-umbrella-db.md))                                                                 |
+| 2   | Gateway / BFF              | Add **`services/gateway-bff/`** in Sprint 2. Caddy does edge TLS/headers only; the BFF does session validation, revocation, entitlement checks and downstream ES256 service assertions.                                                                                                                           |
+| 3   | Service assertion lifetime | **30 seconds**: `exp - iat <= 30`, clock skew at most ±5 s, enforced in code, docs and tests.                                                                                                                                                                                                                     |
+| 4   | Umbrella RLS               | **15 tenant-owned Umbrella tables** get `ENABLE + FORCE ROW LEVEL SECURITY`. Policies are role-scoped (`TO <role>`) because permissive policies OR together; control-role policies stay narrow. Tests cover missing, empty and cross-tenant contexts. ([ADR 0004](adr/0004-umbrella-rls-role-scoped-policies.md)) |
+| 5   | Last active owner          | Take a transaction-scoped **advisory lock on the organization before** modifying membership rows; the trigger remains as a defensive safeguard and takes the same lock.                                                                                                                                           |
+| 6   | Indexes / partitioning     | Add tenant-leading indexes; idempotency gets `(organization_id, scope_key, expires_at)`; tenant-scoped uniqueness includes `organization_id`. Append tables use `uuidv7()` keys so they can be range-partitioned later without key changes.                                                                       |
+| 7   | Retention / pruning        | Provisional (pending compliance review): audit 7 years; published outbox + delivered webhooks 30 days; sessions/OTP 90 days after expiry. Webhook delivery history is archived before deletion; unsettled events are never deleted.                                                                               |
+| 8   | Patient identity           | **HealthOS-only patient authentication.** `patient_portal` is removed from Umbrella `oauth_clients`; HealthOS validates subscription entitlement itself. Umbrella never stores patient data.                                                                                                                      |
+
+## 4. Engineering decisions delegated to the architect (2026-12-03)
+
+The owner asked for stack, security and domain choices "according to what actually works". Each is
+recorded here and, where it departs from V4, in an ADR.
+
+### 4.1 Stack (verified against registry versions on 2026-12-03)
+
+| Area          | Choice                                                                                                                                   | Why                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Runtime       | Node 22 LTS (`>=22.12`), ESM, strict TypeScript **6.0**                                                                                  | TS 7 (native) is not yet supported by `typescript-eslint` (peer `<6.1`).                                                 |
+| HTTP          | **Fastify 5** + `fastify-type-provider-zod` + `@fastify/swagger` (OpenAPI 3.1)                                                           | Zod schemas at the route boundary produce typed handlers and the OpenAPI contract from one source.                       |
+| Validation    | Zod 4                                                                                                                                    | V4 mandates Zod; `.strict()` schemas everywhere.                                                                         |
+| SQL           | **Kysely** (parameterised query builder) + raw `pg` pool                                                                                 | Type-safe parameterised SQL in repositories; no ORM magic.                                                               |
+| Migrations    | Plain `.sql` files + a small forward-only runner (`@suntek/db-migrate`, checksums + advisory lock)                                       | Keeps V4 DDL verbatim-reviewable; supports expand-and-contract and non-transactional `CREATE INDEX CONCURRENTLY`.        |
+| Packages      | **pnpm workspaces**                                                                                                                      | Matches `pnpm audit` in the CI gate; strict dependency isolation.                                                        |
+| Cache/streams | **Valkey 8** (BSD, Redis-protocol) via `ioredis`                                                                                         | Redis 7.4+ is RSAL/SSPL-licensed; Valkey is a drop-in for Streams/ACLs and is what OCI/Azure-neutral self-hosting needs. |
+| Tests         | Vitest; integration against real PostgreSQL 18 / Valkey / SeaweedFS S3 (Docker Compose locally, GitHub Actions service containers in CI) | Real engines for security boundaries. ([ADR 0006](adr/0006-ci-ephemeral-service-containers.md))                          |
+| Passwords     | Argon2id (`@node-rs/argon2`)                                                                                                             | V4 §9.                                                                                                                   |
+| JWT           | `jose`, **ES256 only**; `alg` allow-list `['ES256']`                                                                                     | V4 §8.                                                                                                                   |
+
+### 4.2 Security
+
+- **Field encryption**: envelope encryption, AES-256-GCM per value with a random 96-bit nonce; the data
+  key is provided by `ISecretProvider` (local key file in dev/test, OCI Vault in production, Azure Key
+  Vault later). Lookup hashes are HMAC-SHA-256 with a separate per-environment key over normalised
+  values (lower-cased email, E.164 phone). Ciphertext carries a key id for rotation.
+- **Signing**: `ISigner` with `local_es256` (dev/test, PEM from env/file), `oci_vault_es256` and
+  `azure_kv_es256` adapters (Sprint 7). Keys rotate with overlapping `kid`s in JWKS.
+- **mTLS**: an internal CA (script-generated, `infra/pki`) issues service certificates; mTLS is
+  enforced between gateway and downstream services in every deployed environment.
+- **MFA**: operators must use TOTP (RFC 6238). Customer owners approving break-glass step up with TOTP
+  if enrolled, else SMS OTP.
+- **Cloud**: no OCI tenancy is assumed. Sprints 0–6 use local signers and SeaweedFS (S3-compatible); Sprint 7 wires OCI.
+- **Domains**: `suntek.app`, `console.suntek.app`, `app.suntek.app` are placeholders, configured by env.
+
+### 4.3 Domain rules (provisional seed values; adjustable per plan)
+
+- Plan defaults from V4 §13: trial 14 d, grace 7 d, read-only 30 d, retention 365 d, offline lease 4 h,
+  billing adapter Razorpay (Stripe adapter behind `IPaymentGateway`).
+- **Subscription transitions** (`archived_deleted` is terminal):
+  - `trial` → `active`, `grace_period`, `read_only`, `suspended`, `deactivated`
+  - `active` → `grace_period`, `read_only`, `suspended`, `deactivated`
+  - `grace_period` → `active`, `read_only`, `suspended`, `deactivated`
+  - `read_only` → `active`, `suspended`, `deactivated`
+  - `suspended` → `active`, `read_only`, `deactivated`
+  - `deactivated` → `active` (only before purge starts), `archived_deleted`
+  - `archived_deleted` → none
+  - A `billing_webhook` actor can never leave `suspended` when the current reason category is
+    `security`. Moving to `archived_deleted` requires `legal_hold = false`, expired `retention_until`,
+    two distinct operator approvals and a fresh control-plane hold check.
+- **Operator roles**: `super_admin` (everything), `billing_ops` (commercial states, plans, invoices),
+  `support_ops` (read + request break-glass), `auditor` (read-only). Purge needs two different
+  operators, one of them `super_admin`.
+- **Ownership**: multiple active owners allowed; at least one always remains. Primary-billing-owner
+  change is two-step (current owner nominates, nominee accepts); an operator can force it only as
+  `super_admin` with a ticket reference, fully audited.
+- **Break-glass scopes**: `read:config`, `read:operational` (no clinical/payroll content),
+  `read:audit`, `write:config`. Masking of clinical/payroll PII is always on; no unmask scope exists.
+  Maximum 120 minutes; any active owner may approve with step-up MFA.
+- **Group purchasing**: a group contract is a commercial record only; each organization still holds
+  its own explicit subscriptions (no inheritance).
+- **Product build order** (after Umbrella): Suntek-HRS, then HealthOS OPD + Patient Portal; IPD, lab and
+  pharmacy are new HealthOS features afterwards.
+- **Payroll proration** for joiners/leavers: open question, decided when Suntek-HRS is built.
+- **Invoices**: gap-free number sequence per legal entity per Indian financial year; GST rates live in
+  effective-dated rule records (never hard-coded). Razorpay first.
+- **DPDP Act 2023**: legal requirements are **not** invented; consent/rights flows wait for legal input.
+
+## 5. What is built
+
+| Sprint | Scope                                                                                                                                                                                                                                       | Status      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| 0      | Monorepo, tooling, Docker Compose (PG 18, Valkey 8, SeaweedFS S3), DB role bootstrap, migration runner, `@suntek/contracts`, `@suntek/key-signer` (ES256), `@suntek/crypto-kit`, `@suntek/tenant-db`, umbrella-api skeleton, 7-gate CI + CD | In progress |
+
+See [`docs/roadmap.md`](roadmap.md) for the sprint plan.
+
+## 6. Deployment state
+
+Nothing is deployed. Target: Oracle Cloud Always Free ARM VM (pilot), staging from `qa`, production
+from release tags on `main`. CD publishes `ghcr.io/anish-2025dev/suntek-umbrella-api` (amd64 + arm64,
+SLSA provenance) on pushes to `dev`/`qa`/`main` and release tags. OCI deployment jobs are added in
+Sprint 7, when the OCI tenancy details exist. Branch protection (required CI checks on `dev`, `qa`,
+`main`) is configured by the owner in GitHub settings.
+
+## 7. Open questions
+
+- Payroll proration basis for joiners/leavers (Suntek-HRS).
+- DPDP Act 2023 consent and data-principal rights requirements (legal input needed).
+- Final retention periods (compliance review).
+- OCI tenancy, compartment and Vault details (needed in Sprint 7).

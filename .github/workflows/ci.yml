@@ -1,0 +1,220 @@
+# Seven mandatory gates (CLAUDE.md §6). Third-party actions are pinned to full commit SHAs.
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+  push:
+    branches: [dev, qa, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '22'
+  GITLEAKS_VERSION: '8.30.1'
+  GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+  TRIVY_VERSION: '0.77.0'
+  TRIVY_SHA256: 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
+  SEMGREP_VERSION: '1.188.0'
+  COMPOSE: docker compose -f infra/docker/compose.dev.yml
+
+jobs:
+  lint-format-typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - name: Dependency boundaries (no cross-product or cyclic imports)
+        run: pnpm deps:check
+
+  unit-and-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: OpenAPI 3.1 contract is current
+        run: |
+          pnpm --filter @suntek/umbrella-api openapi
+          git diff --exit-code -- docs/openapi || { echo '::error::docs/openapi is stale; run pnpm --filter @suntek/umbrella-api openapi'; exit 1; }
+      - name: OpenAPI 3.1 lint
+        run: pnpm exec redocly lint docs/openapi/*.json
+
+  db-migrations-and-rls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/stack-env.sh
+      - name: Start PostgreSQL 18
+        run: $COMPOSE up -d --wait postgres
+      - name: Fresh migration run from scratch
+        run: pnpm db:bootstrap && pnpm db:migrate
+      - name: Migration, trigger and RLS negative suite
+        run: pnpm exec vitest run --project integration services/umbrella-api/tests/integration/db
+      - if: failure()
+        run: $COMPOSE logs --no-color postgres | tail -200
+
+  integration-and-concurrency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/stack-env.sh
+      - name: Start PostgreSQL 18, Valkey 8 and SeaweedFS S3
+        run: $COMPOSE up -d --wait
+      - name: Full integration suite (concurrency, idempotency, adapters, fail-closed)
+        run: pnpm test:integration
+      - if: failure()
+        run: $COMPOSE logs --no-color | tail -300
+
+  security-and-supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install pinned scanners (checksum-verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C "$RUNNER_TEMP/bin" gitleaks
+          curl -sSfL -o /tmp/trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --user --quiet "semgrep==${SEMGREP_VERSION}"
+      - name: gitleaks (full history)
+        run: gitleaks git . --no-banner --redact --exit-code 1
+      - name: Semgrep custom SAST rules
+        run: semgrep scan --config .semgrep --error --metrics=off
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm audit
+        run: pnpm audit --audit-level=high
+      - name: Trivy filesystem (dependencies, secrets, IaC/Dockerfile misconfig)
+        run: trivy fs --quiet --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --skip-dirs node_modules .
+      - name: Build image and Trivy container scan
+        run: |
+          docker build -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:ci .
+          trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 suntek/umbrella-api:ci
+      - name: SBOM (CycloneDX)
+        run: |
+          trivy fs --quiet --format cyclonedx --output sbom-repo.cdx.json --skip-dirs node_modules .
+          trivy image --quiet --format cyclonedx --output sbom-umbrella-api.cdx.json suntek/umbrella-api:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom-*.cdx.json
+          retention-days: 30
+
+  e2e-playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/stack-env.sh
+      - name: Boot the full stack (databases, cache, storage, umbrella-api container)
+        run: |
+          $COMPOSE up -d --wait
+          pnpm db:bootstrap && pnpm db:migrate
+          docker build -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:e2e .
+          docker run -d --name umbrella-api --network host \
+            -e APP_ENV=test -e PORT=4100 -e LOG_LEVEL=info \
+            -e UMBRELLA_DB_URL -e UMBRELLA_TENANT_DB_URL \
+            suntek/umbrella-api:e2e
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/ready && break; sleep 1; done
+      - name: Playwright acceptance suite
+        run: pnpm exec playwright test --config e2e/playwright.config.ts
+      - if: failure()
+        run: docker logs umbrella-api 2>&1 | tail -200
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 14
+
+  multiarch-build-and-dr-drill:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Native ${{ matrix.platform }} image build + smoke test
+        run: |
+          docker build --platform ${{ matrix.platform }} -f services/umbrella-api/Dockerfile -t suntek/umbrella-api:arch .
+          docker run -d --name smoke -p 4100:4100 \
+            -e UMBRELLA_DB_URL=postgres://none:none@127.0.0.1:1/none -e UMBRELLA_TENANT_DB_URL=postgres://none:none@127.0.0.1:1/none \
+            suntek/umbrella-api:arch
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4100/health && exit 0; sleep 1; done
+          docker logs smoke; exit 1
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/stack-env.sh
+      - name: Object-store adapter conformance (SeaweedFS S3)
+        run: |
+          $COMPOSE up -d --wait
+          pnpm exec vitest run --project integration packages/object-store
+      - name: Backup (pg_dump + age) -> restore verification drill
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          pnpm db:bootstrap && pnpm db:migrate
+          scripts/dr/backup-restore-drill.sh "$UMBRELLA_DB_NAME"

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+infra/pki/out/
+.secrets/
+test-results/
+playwright-report/
+sbom*.json
