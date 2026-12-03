@@ -13,6 +13,7 @@ import { healthRoutes } from './modules/health/routes.js';
 import { organizationRoutes } from './modules/organizations/routes.js';
 import { productRoutes } from './modules/products/routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/routes.js';
+import { webhookRoutes } from './modules/webhooks/routes.js';
 
 export interface AppDeps {
   config: Pick<AppConfig, 'LOG_LEVEL' | 'TRUST_PROXY' | 'APP_ENV'>;
@@ -74,6 +75,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(organizationRoutes({ ...adminDeps, secrets: deps.secrets }));
   await app.register(subscriptionRoutes(adminDeps));
   await app.register(auditRoutes(adminDeps));
+  await app.register(webhookRoutes({ ...adminDeps, secrets: deps.secrets }));
   await app.register(
     entitlementRoutes({
       control: deps.dbs.control,

@@ -25,6 +25,8 @@ create table umbrella.webhook_endpoints (
 );
 create index webhook_endpoints_product_org_idx
   on umbrella.webhook_endpoints (product_id, organization_id) where status = 'active';
+create index webhook_endpoints_list_idx
+  on umbrella.webhook_endpoints (product_id, created_at desc, endpoint_id desc);
 
 -- One delivery per (endpoint, event): fan-out is idempotent under redelivered stream entries.
 create table umbrella.webhook_deliveries (

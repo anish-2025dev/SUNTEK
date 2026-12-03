@@ -113,3 +113,14 @@ export const EVENT_TYPES = {
   sessionsRevoked: 'identity.sessions_revoked.v1',
   membershipActivated: 'identity.membership_activated.v1',
 } as const;
+
+/**
+ * Events that may be delivered to external webhook endpoints: product-scoped, PII-free, carrying
+ * `productKey`. Identity events are internal only.
+ */
+export const WEBHOOK_EVENT_TYPES = [
+  EVENT_TYPES.subscriptionStateChanged,
+  EVENT_TYPES.subscriptionLegalHoldChanged,
+  EVENT_TYPES.productStatusChanged,
+] as const;
+export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

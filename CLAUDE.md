@@ -172,3 +172,4 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never test path-traversal defences with `inject()` or `fetch()`: both normalise `..` segments first; send raw request lines over a real socket (`node:http`).
 - Never write a URL check regex whose path part allows `#` or `@` when the rule forbids fragments/credentials: exclude those characters in every segment and test each forbidden form.
 - Never re-send `$` as the XREAD id on every poll: pin it to the last concrete entry id once, or entries added between polls are silently skipped.
+- Never mix IPv4 and IPv6 subnets in one Node `BlockList` for SSRF checks: IPv4 queries also match IPv6 rules (e.g. `::ffff:0:0/96` blocks every IPv4); use one list per family.
