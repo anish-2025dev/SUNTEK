@@ -13,7 +13,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: [
-            '{packages,services,products}/*/src/**/*.test.ts',
+            '{apps,packages,services,products}/*/src/**/*.test.{ts,tsx}',
             '{packages,services,products}/*/tests/unit/**/*.test.ts',
           ],
           environment: 'node',
