@@ -77,20 +77,43 @@ export type AssertionFailure =
 export type AssertionResult =
   { ok: true; assertion: VerifiedAssertion } | { ok: false; reason: AssertionFailure };
 
-export interface AssertionVerifierOptions {
+/** An accepted issuer bound to its own key set: a key of one issuer never verifies another. */
+export interface TrustedIssuer {
+  issuer: string;
   verifier: JwtVerifier;
-  /** Accepted issuers (gateway, peer services). */
-  issuers: readonly string[];
+}
+
+export type AssertionVerifierOptions = {
   audience: string;
   replay: ReplayGuard;
-}
+} & (
+  | {
+      /** One key set shared by these issuers (single trusted signer, e.g. the gateway). */
+      verifier: JwtVerifier;
+      issuers: readonly string[];
+    }
+  | {
+      /** Several signers (gateway and peer services), each verified only with its own keys. */
+      trusted: readonly TrustedIssuer[];
+    }
+);
 
 /**
  * Downstream verification (V4 §8): ES256 signature with a pinned `typ`, ≤ 30 s lifetime, `aud`,
  * method + path + body hash binding, then single-use `jti`. Replay-store errors fail closed.
  */
 export class AssertionVerifier {
-  constructor(private readonly options: AssertionVerifierOptions) {}
+  private readonly trusted: readonly TrustedIssuer[];
+
+  constructor(private readonly options: AssertionVerifierOptions) {
+    this.trusted =
+      'trusted' in options
+        ? options.trusted
+        : options.issuers.map((issuer) => ({ issuer, verifier: options.verifier }));
+    if (new Set(this.trusted.map((t) => t.issuer)).size !== this.trusted.length) {
+      throw new Error('duplicate trusted issuer');
+    }
+  }
 
   async verify(
     token: string | undefined,
@@ -98,8 +121,8 @@ export class AssertionVerifier {
   ): Promise<AssertionResult> {
     if (!token) return { ok: false, reason: 'missing' };
     let lastReason: AssertionFailure = 'invalid';
-    for (const issuer of this.options.issuers) {
-      const result = await this.options.verifier.verify(token, {
+    for (const { issuer, verifier } of this.trusted) {
+      const result = await verifier.verify(token, {
         issuer,
         audience: this.options.audience,
         type: ASSERTION_TYPE,

@@ -28,6 +28,19 @@ export const configSchema = z
     GATEWAY_JWKS_JSON: z.string().min(2).optional(),
     /** Valkey as the `umbrella` ACL user: single-use assertion `jti`s (`jti:umbrella:*`). */
     UMBRELLA_REDIS_URL: z.string().startsWith('redis').optional(),
+    // Entitlement leases (V4 §10): umbrella's own ES256 key, PKCS#8 PEM with `\n` escaped.
+    UMBRELLA_LEASE_ISSUER: z.string().min(3).default('urn:suntek:umbrella'),
+    UMBRELLA_LEASE_KEY_PEM: z.string().min(100).optional(),
+    UMBRELLA_LEASE_KID: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,64}$/)
+      .optional(),
+    ENTITLEMENT_LEASE_TTL_SECONDS: z.coerce.number().int().min(30).max(900).default(300),
+    /**
+     * Peer services allowed to call internal routes, as JSON:
+     * `[{"issuer":"urn:suntek:service:suntek-hrs","productKey":"suntek-hrs","jwks":{"keys":[…]}}]`.
+     */
+    PEER_SERVICES_JSON: z.string().min(2).optional(),
     // Field encryption (see @suntek/crypto-kit LocalSecretProvider).
     SUNTEK_DATA_KEYS: z.string().min(1).optional(),
     SUNTEK_ACTIVE_DATA_KEY: z.string().min(1).optional(),
@@ -42,6 +55,8 @@ export const configSchema = z
         'SUNTEK_DATA_KEYS',
         'SUNTEK_ACTIVE_DATA_KEY',
         'SUNTEK_LOOKUP_KEY',
+        'UMBRELLA_LEASE_KEY_PEM',
+        'UMBRELLA_LEASE_KID',
       ] as const) {
         if (c[key] === undefined)
           ctx.addIssue({ code: 'custom', path: [key], message: 'required' });

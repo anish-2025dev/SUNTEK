@@ -3,3 +3,4 @@ export * from './subscription.js';
 export * from './events.js';
 export * from './redaction.js';
 export * from './pagination.js';
+export * from './entitlements.js';

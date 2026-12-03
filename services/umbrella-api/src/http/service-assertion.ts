@@ -1,11 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '@suntek/contracts';
-import { ASSERTION_HEADER, type AssertionVerifier } from '@suntek/service-assertion';
+import {
+  ASSERTION_HEADER,
+  type AssertionVerifier,
+  type VerifiedAssertion,
+} from '@suntek/service-assertion';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     /** Set to false on routes reachable without the gateway (health, readiness). */
     serviceAssertion?: boolean;
+  }
+  interface FastifyRequest {
+    /** The verified assertion of this request (null when assertions are disabled or exempt). */
+    serviceAssertion: VerifiedAssertion | null;
   }
 }
 
@@ -15,7 +23,12 @@ declare module 'fastify' {
  * read, before any handler). The bearer's session (admin guard, `onRequest`) must be the same
  * session the assertion names.
  */
-export function requireServiceAssertions(app: FastifyInstance, verifier: AssertionVerifier): void {
+export function requireServiceAssertions(
+  app: FastifyInstance,
+  verifier: AssertionVerifier,
+  /** Peer service issuers: their assertions are accepted on `/_internal/` routes only. */
+  internalOnlyIssuers: ReadonlySet<string> = new Set(),
+): void {
   app.addHook('preValidation', async (req) => {
     if (req.routeOptions.config.serviceAssertion === false) return;
     const header = req.headers[ASSERTION_HEADER];
@@ -32,6 +45,10 @@ export function requireServiceAssertions(app: FastifyInstance, verifier: Asserti
         details: { reason: result.reason },
       });
     }
+    if (internalOnlyIssuers.has(result.assertion.issuer) && !req.url.startsWith('/_internal/')) {
+      throw new AppError('FORBIDDEN', 'Service assertion not valid for this route');
+    }
+    req.serviceAssertion = result.assertion;
     if (req.admin && result.assertion.sid !== req.admin.sid) {
       throw new AppError('UNAUTHORIZED', 'Service assertion does not match the session');
     }
