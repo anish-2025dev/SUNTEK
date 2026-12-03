@@ -41,7 +41,10 @@ export interface AccessResolverOptions {
   productKey: string;
   source: AccessSource;
   l2?: AccessCache | undefined;
-  /** Entries younger than this are served without asking Umbrella (default 60 s). */
+  /**
+   * Entries younger than this are served without asking Umbrella (default 30 s). Member changes
+   * arrive sooner through `handleEvent`; this bounds staleness when events are lost.
+   */
   freshMs?: number;
   /** R-5 grace: while Umbrella is unreachable, reads and low-risk writes use the last answer (24 h). */
   graceMs?: number;
@@ -80,12 +83,14 @@ export class AccessResolver {
   private readonly maxEntries: number;
   private readonly cooldownMs: number;
   private readonly now: () => number;
+  /** `org:membershipId` → lowest membership version still current (from member-change events). */
+  private readonly minVersion = new Map<string, number>();
   private unavailableUntil = 0;
   private epoch = 0;
   private invalidatedAt = -Infinity;
 
   constructor(private readonly options: AccessResolverOptions) {
-    this.freshMs = options.freshMs ?? 60_000;
+    this.freshMs = options.freshMs ?? 30_000;
     this.graceMs = options.graceMs ?? 24 * 60 * 60 * 1000;
     this.maxEntries = options.maxEntries ?? 10_000;
     this.cooldownMs = options.failureCooldownMs ?? 2_000;
@@ -102,9 +107,14 @@ export class AccessResolver {
   async resolve(p: AccessPrincipal, risk: Risk): Promise<AccessContext> {
     const key = AccessResolver.keyOf(p);
     const cached = this.l1.get(key);
-    if (cached && this.isFresh(cached)) return cached.ctx;
+    if (cached && this.isFresh(cached) && !this.superseded(cached.ctx)) return cached.ctx;
     try {
+      // The member changed after this token was issued: never serve or grace the old answer.
+      if (cached && this.superseded(cached.ctx)) throw new AccessRefusedError('membership_changed');
       const shared = await this.fromL2(key);
+      if (shared && this.superseded(shared.ctx)) {
+        throw new AccessRefusedError('membership_changed');
+      }
       if (shared && this.isFresh(shared) && this.matches(shared.ctx, p)) {
         this.remember(key, shared);
         return shared.ctx;
@@ -148,17 +158,60 @@ export class AccessResolver {
     this.invalidatedAt = this.now();
   }
 
-  /** Stream entry from `stream:umbrella-events`. Returns true when it affected this product. */
+  /**
+   * Stream entry from `stream:umbrella-events`. Returns true when it affected this resolver:
+   * - `product.access_catalog_activated.v1` for this product invalidates everything;
+   * - `organization.member_changed.v1` supersedes every cached answer for that member below the new
+   *   version, so a revoked role stops counting on the member's next request.
+   */
   handleEvent(fields: Record<string, string>): boolean {
-    if (fields.type !== 'product.access_catalog_activated.v1') return false;
+    let payload: Record<string, unknown>;
     try {
-      const payload = JSON.parse(fields.payload ?? '{}') as { productKey?: unknown };
-      if (payload.productKey !== this.options.productKey) return false;
+      payload = JSON.parse(fields.payload ?? '{}') as Record<string, unknown>;
     } catch {
       return false;
     }
-    this.invalidateAll();
-    return true;
+    if (fields.type === 'product.access_catalog_activated.v1') {
+      if (payload.productKey !== this.options.productKey) return false;
+      this.invalidateAll();
+      return true;
+    }
+    if (fields.type === 'organization.member_changed.v1') {
+      const { organizationId, membershipId, membershipVersion } = payload;
+      if (
+        typeof organizationId !== 'string' ||
+        typeof membershipId !== 'string' ||
+        typeof membershipVersion !== 'number' ||
+        !Number.isSafeInteger(membershipVersion)
+      ) {
+        return false;
+      }
+      this.supersede(organizationId, membershipId, membershipVersion);
+      return true;
+    }
+    return false;
+  }
+
+  /** Answers for this member with a lower version are stale from now on. */
+  supersede(organizationId: string, membershipId: string, membershipVersion: number): void {
+    const k = `${organizationId}:${membershipId}`;
+    const current = this.minVersion.get(k) ?? 0;
+    if (membershipVersion <= current) return;
+    this.minVersion.delete(k);
+    this.minVersion.set(k, membershipVersion);
+    while (this.minVersion.size > this.maxEntries) {
+      const oldest = this.minVersion.keys().next().value;
+      if (oldest === undefined) break;
+      this.minVersion.delete(oldest);
+    }
+    for (const [key, e] of this.l1) {
+      if (this.superseded(e.ctx)) this.l1.delete(key);
+    }
+  }
+
+  private superseded(ctx: AccessContext): boolean {
+    const min = this.minVersion.get(`${ctx.organizationId}:${ctx.membershipId}`);
+    return min !== undefined && ctx.membershipVersion < min;
   }
 
   private matches(ctx: AccessContext, p: AccessPrincipal): boolean {

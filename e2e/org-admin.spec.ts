@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { LocalEs256Signer } from '@suntek/key-signer';
+import { connectRedis, StreamTail, UMBRELLA_EVENTS_STREAM } from '@suntek/redis-kit';
 import { SmsSink, StubProductApi } from './support/product-api.js';
 import { base32Decode, totp, totpSecretOf } from './support/totp.js';
 import { GATEWAY_URL, SHELL_URL, UMBRELLA_API_URL } from './urls.js';
@@ -78,7 +79,7 @@ async function operator(request: APIRequestContext, retry: number) {
 
 test.describe('organization administration', () => {
   test.skip(
-    !EMAIL || !TOTP_URI || !env.E2E_PEER_KEY_PEM || !env.GATEWAY_JWKS_JSON,
+    !EMAIL || !TOTP_URI || !env.E2E_PEER_KEY_PEM || !env.GATEWAY_JWKS_JSON || !env.REDIS_URL,
     'Sprint 5.0 E2E stack not provisioned',
   );
   test.describe.configure({ mode: 'serial' });
@@ -185,7 +186,7 @@ test.describe('organization administration', () => {
       await page.getByRole('button', { name: 'Create company code' }).click();
       loginCode = (await page.getByTestId('login-code').textContent()) ?? '';
       expect(loginCode).toMatch(/^[A-Z2-9]{8}$/);
-      await page.getByLabel('Mobile number').fill(phone);
+      await page.getByLabel('Mobile number', { exact: true }).fill(phone);
       await page.getByLabel(/^Name/).fill('Asha Employee');
       await page.getByRole('button', { name: 'Add member' }).click();
       await expect(page.getByTestId('org-member')).toHaveAttribute('data-status', 'invited');
@@ -238,17 +239,38 @@ test.describe('organization administration', () => {
     });
 
     await test.step('taking the role away refuses the stale session on its next product request', async () => {
-      await page
-        .getByRole('table', { name: 'Product roles' })
-        .getByRole('button', { name: 'Take away' })
-        .click();
-      await expect(page.getByRole('table', { name: 'Product roles' })).not.toContainText(
-        'E2E viewer',
-      );
-      const r = await member.get(`/v1/p/${PRODUCT}/me/access`, {
-        headers: { authorization: `Bearer ${token}` },
+      // The product tails umbrella's event stream like a real product runtime (broadcast per replica).
+      const redis = await connectRedis({
+        url: env.REDIS_URL ?? '',
+        name: 'e2e-org-stub',
+        commandTimeoutMs: 5_000,
       });
-      expect(r.status()).toBe(401);
+      try {
+        const tail = new StreamTail(redis, UMBRELLA_EVENTS_STREAM, { blockMs: 1_000 });
+        await tail.poll(() => undefined);
+        const roles = page.getByRole('table', { name: 'Product roles' });
+        await roles.getByRole('button', { name: 'Take away' }).click();
+        await expect(roles).not.toContainText('E2E viewer');
+        // Within the cache's fresh window the old answer would still be cached; the member-change
+        // event supersedes it, so the stale token is refused on its next request.
+        await expect
+          .poll(
+            async () => {
+              await tail.poll((e) => {
+                productApi.resolver.handleEvent(e.fields);
+              });
+              return (
+                await member.get(`/v1/p/${PRODUCT}/me/access`, {
+                  headers: { authorization: `Bearer ${token}` },
+                })
+              ).status();
+            },
+            { timeout: 20_000 },
+          )
+          .toBe(401);
+      } finally {
+        redis.disconnect();
+      }
     });
 
     await test.step('product routes refuse unknown products and internal paths', async () => {

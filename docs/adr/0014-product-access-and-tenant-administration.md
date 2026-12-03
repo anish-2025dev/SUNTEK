@@ -28,6 +28,10 @@ repositories and databases and must keep working when another plane is down.
    `org : sha256(sub, sid) : version` (L1 + optional L2), uses single-flight, and applies the R-5
    grace (24 h for reads and low-risk writes; high-risk fails closed). Refusals are never cached
    or graced. A catalog activation invalidates the product's caches through the event stream.
+   Because the cache key carries the **token's** version, a stale token would keep hitting its old
+   entry. So products also consume `organization.member_changed.v1`: it records the member's new
+   minimum version, and every answer below it is refused at once. Such answers are not served from
+   L1 or L2 and not used for grace. The fresh window (30 s) bounds staleness if events are lost.
 4. **Branch scopes are explicit.** `branchIds: null` means organization-wide. A branch grant never
    covers organization-wide records. Products enforce permissions in the service layer
    (`requirePermission`); hiding UI is never enough.

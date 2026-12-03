@@ -183,3 +183,4 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never let a FORCE-RLS table's view owner rely on ownership: under `FORCE ROW LEVEL SECURITY` the owner is filtered too, so a security-barrier view needs an owner policy bound to the same transaction-local tenant GUC.
 - Never check `expectedVersion` before authorization: a 409 with `currentVersion` leaks state to callers without rights; authorize first, then compare versions.
 - Never ship a sign-in flow whose prerequisite (e.g. an organization login code) nothing can set: trace every input of a new auth path back to a real API or UI that produces it, and cover it end to end.
+- Never key a permission cache only by the caller's token claims (e.g. `membership_version` from the token): a stale token keeps hitting its own entry after a revoke; also consume the change event and refuse versions below the latest known one.

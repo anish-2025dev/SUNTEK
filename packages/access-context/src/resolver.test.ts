@@ -209,6 +209,47 @@ describe('AccessResolver', () => {
     expect(ctx.permissions.map((p) => p.key)).toContain('payroll.manage');
   });
 
+  it('refuses a stale token at once when a member-change event supersedes its version', async () => {
+    const l2 = new MapCache();
+    const { source, resolver } = setup(l2);
+    const ctx = await resolver.resolve(principal, 'read');
+    const changed = (membershipVersion: number, membershipId = ctx.membershipId) => ({
+      type: 'organization.member_changed.v1',
+      payload: JSON.stringify({ organizationId: ORG, membershipId, membershipVersion }),
+    });
+    // Another member, an older version and malformed events change nothing.
+    expect(resolver.handleEvent(changed(9, '0195d3a0-0000-7000-8000-0000000000ff'))).toBe(true);
+    expect(resolver.handleEvent(changed(3))).toBe(true);
+    expect(resolver.handleEvent({ type: 'organization.member_changed.v1', payload: '{}' })).toBe(
+      false,
+    );
+    expect(await codeOf(resolver.resolve(principal, 'read'))).toBe('ok');
+    expect(source.calls).toBe(1);
+    // The role was taken away (version 4): the cached answer for version 3 is never served again,
+    // not from L1, not from L2 (another replica), and not as an outage grace.
+    expect(resolver.handleEvent(changed(4))).toBe(true);
+    expect(await codeOf(resolver.resolve(principal, 'read'))).toBe('UNAUTHORIZED');
+    expect(source.calls).toBe(1);
+    expect(l2.m.size).toBe(0);
+    source.mode = 'down';
+    expect(await codeOf(resolver.resolve(principal, 'read'))).toBe('DEPENDENCY_UNAVAILABLE');
+    // The refreshed token (version 4) resolves normally.
+    source.mode = 'ok';
+    expect(
+      (await resolver.resolve({ ...principal, membershipVersion: 4 }, 'read')).membershipVersion,
+    ).toBe(4);
+  });
+
+  it('ignores superseded answers shared by another replica through L2', async () => {
+    const l2 = new MapCache();
+    const a = setup(l2);
+    const ctx = await a.resolver.resolve(principal, 'read');
+    const b = setup(l2);
+    b.resolver.supersede(ORG, ctx.membershipId, 5);
+    expect(await codeOf(b.resolver.resolve(principal, 'read'))).toBe('UNAUTHORIZED');
+    expect(b.source.calls).toBe(0);
+  });
+
   it('bounds the in-process cache', async () => {
     let t = 0;
     const source = new FakeSource();
