@@ -184,3 +184,6 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never check `expectedVersion` before authorization: a 409 with `currentVersion` leaks state to callers without rights; authorize first, then compare versions.
 - Never ship a sign-in flow whose prerequisite (e.g. an organization login code) nothing can set: trace every input of a new auth path back to a real API or UI that produces it, and cover it end to end.
 - Never key a permission cache only by the caller's token claims (e.g. `membership_version` from the token): a stale token keeps hitting its own entry after a revoke; also consume the change event and refuse versions below the latest known one.
+- Never share a Redis connection between blocking stream reads (`XREAD`/`XREADGROUP BLOCK`) and health probes or other commands: commands queue behind the block; give blocking readers a dedicated client.
+- Never rely on dependency-cruiser path rules alone: an import that does not resolve is not checked, so keep a `couldNotResolve` rule and probe each boundary with a deliberate violation.
+- Never run a blanket token substitution over a file that embeds shared verbatim text (the constitution): splice shared sections in unchanged and test them against the source.

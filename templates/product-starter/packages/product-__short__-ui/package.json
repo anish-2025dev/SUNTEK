@@ -1,0 +1,21 @@
+{
+  "name": "@__PRODUCT_KEY__/product-__short__-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@suntek/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "catalog": "tsx --conditions=@suntek/source scripts/emit-catalog.ts"
+  },
+  "dependencies": {
+    "@suntek/contracts": "0.1.0"
+  }
+}

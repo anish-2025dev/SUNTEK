@@ -6,3 +6,4 @@ export * from './pagination.js';
 export * from './entitlements.js';
 export * from './manifest.js';
 export * from './access.js';
+export * from './product-plane.js';

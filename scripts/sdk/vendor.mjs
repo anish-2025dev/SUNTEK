@@ -6,12 +6,21 @@
 //   SHA256SUMS     `sha256sum -c` format, sorted — product CI verifies it before installing
 //   SOURCE         repository, commit and whether the tree was clean
 //   overrides.json pnpm overrides (and direct dependency specs) mapping `@suntek/<name>` to its tarball
+// and replaces the `@suntek/*` entries of `pnpm.overrides` in the product's root package.json.
 //
 // Usage: node scripts/sdk/vendor.mjs <product-repo-dir> [--allow-dirty]
 // A product switches to the registry by deleting the overrides and the vendor directory.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -19,6 +28,10 @@ const args = process.argv.slice(2);
 const target = args.find((a) => !a.startsWith('--'));
 if (!target) {
   console.error('usage: node scripts/sdk/vendor.mjs <product-repo-dir> [--allow-dirty]');
+  process.exit(2);
+}
+if (!existsSync(join(resolve(target), 'package.json'))) {
+  console.error(`${target} has no package.json: scaffold the product first`);
   process.exit(2);
 }
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
@@ -60,6 +73,15 @@ writeFileSync(
   `repository: anish-2025dev/SUNTEK\ncommit: ${commit}\nclean: ${String(!dirty)}\n`,
 );
 writeFileSync(join(dest, 'overrides.json'), `${JSON.stringify(overrides, null, 2)}\n`);
+
+// Sync the product's root package.json: replace every `@suntek/*` override, keep the others.
+const pkgPath = join(resolve(target), 'package.json');
+const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+const kept = Object.fromEntries(
+  Object.entries(pkg.pnpm?.overrides ?? {}).filter(([name]) => !name.startsWith('@suntek/')),
+);
+pkg.pnpm = { ...pkg.pnpm, overrides: { ...kept, ...overrides } };
+writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 console.log(
   `vendored ${String(tarballs.length)} packages from ${commit.slice(0, 12)} into ${dest}`,
 );

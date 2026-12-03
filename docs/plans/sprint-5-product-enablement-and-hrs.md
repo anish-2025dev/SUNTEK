@@ -118,3 +118,62 @@ Changes from this plan, found while building:
 1. Promote `dev` → `main` and run **Publish SDK**, then grant `suntek-hrs` and `suntek-healthos` read access to
    the `@anish-2025dev/suntek-*` packages (A1).
 2. Have the payroll adviser verify the golden files (A8).
+
+## 7. 5a-0 execution plan (2026-12-03, saved before building)
+
+5.0 merged into `dev` (PR #9). 5a-0 has two halves, built together so the template is proven by a real bootstrap.
+
+**Blocker found:** this session's GitHub integration cannot create repositories (`POST /user/repos` → 403
+"Resource not accessible by integration"). The owner creates the empty private repository
+`anish-2025dev/suntek-hrs` and enables it for Claude; until then the bootstrap is built and verified locally and
+pushed as soon as access exists.
+
+### 7.1 SUNTEK `feature/sprint-5a-0-product-starter`
+
+| #   | Deliverable                                                                                                                                                                                                                                                                                                                 | Tests                                                                                                                      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| T1  | SDK: add `db-migrate` and `worker-kit` to the packed SDK (products need the forward-only migrator and the bounded polling loop + health server; neither has workspace dependencies).                                                                                                                                        | `pack.mjs` checks; vendor reproducibility step.                                                                            |
+| T2  | `@suntek/contracts`: `productHealth` (`GET /_umbrella/health` response: `status`, `productKey`, `version`, bounded `checks[]`, no PII) and `productRuntimeConfig` helpers shared by products.                                                                                                                               | Unit: strict schema, unknown keys rejected.                                                                                |
+| T3  | `templates/product-starter/`: the files a product repository copies — CLAUDE.md (constitution + product section placeholder), AGENTS.md, PROJECT_CONTEXT skeleton, `.github/workflows/ci.yml` (the 7 gates), `compose.dev.yml`, Dockerfile, eslint/prettier/tsconfig/depcruise, `.env.example`, `scripts/verify-vendor.sh`. | —                                                                                                                          |
+| T4  | `scripts/product/scaffold.mjs <dir> --key <productKey> --name <display> --db <db_name>`: copies the template, substitutes placeholders, refuses a non-empty target and invalid keys.                                                                                                                                        | Unit test + CI step: scaffold into a temp dir, assert no placeholder survives and the key/db validation rejects bad input. |
+
+### 7.2 `suntek-hrs` (private) 5a-0
+
+- Scaffolded from the template; SDK vendored from the merged SUNTEK commit (re-vendored after T1–T4 merge).
+- `packages/hrs-db`: migrations `0001` roles (`suntek_app` NOSUPERUSER NOBYPASSRLS, not owner), `branch_refs`,
+  `processed_events`, `outbox_events` (uuidv7), FORCE RLS on tenant tables, append-only triggers.
+- `apps/hrs-api`: Fastify via `createServiceApp`; pipeline assertion verify (audience `suntek-hrs-api`, replay
+  guard in Valkey) → entitlement guard (risk by method) → access context (`@suntek/access-context`) → `withTenant`;
+  `/_umbrella/health` (peer assertion only); `GET /v1/me/access`.
+- `apps/hrs-worker`: `branch_refs` consumer on `stream:umbrella-events` (version-ordered upsert, `processed_events`
+  dedupe, poison → dead letter) and `member_changed`/catalog events → access cache supersede via Valkey pub/sub.
+- `packages/product-hrs-ui`: empty mount module + manifest/catalog generator (pages arrive in 5a-6).
+- `tests/isolation`: the isolation-matrix harness (table list from `pg_class` with FORCE RLS asserted; tenant A vs
+  B select/insert/update/delete per table, missing GUC fails closed, pool reuse hygiene).
+- Umbrella dependencies in integration tests are contract stubs that verify real ES256 peer assertions (the
+  security boundary itself is never mocked). The ecosystem compose with real SUNTEK images arrives in 5a-6.
+
+Exit: all 7 gates green in both repositories; forged `X-Auth-*` and forged/expired/replayed assertions rejected;
+missing org GUC fails closed; isolation matrix 0 leaks for the bootstrap tables.
+
+### 7.3 Progress and deviations (2026-12-03)
+
+- **suntek-hrs built locally** (`main`, `dev`, `feature/5a-0-bootstrap`): full parity green (lint, format, typecheck,
+  depcruise, 10 unit, 31 integration against PG 18 + Valkey, build, 2 Playwright against the real images, DR drill,
+  semgrep, gitleaks, Trivy fs + images, pnpm audit). Push waits for the owner to create the repository.
+- Deviations from §7.2, each the safer choice: roles are `hrs_owner` / `hrs_app` / `hrs_worker` (roles are
+  cluster-global, so product-prefixed roles keep credentials per plane); no product `outbox_events` until a module
+  emits events; access-cache invalidation reads `stream:umbrella-events` (no pub/sub); `scripts/verify-vendor.mjs`
+  (plain Node) replaces the shell script because image builds have no shell tools.
+- **T3/T4 shipped as one proven unit.** `templates/product-starter/` is the HRS bootstrap with every product value
+  tokenized (`__PRODUCT_KEY__`, `__PRODUCT_NAME__`, `__short__`/`__SHORT__`/`__Short__`, host and service ports,
+  `__DATE__`). `scaffold.mjs` takes `--key --name --short --pg-port --valkey-port --api-port` (the database name is
+  derived from `--short`, replacing `--db`), refuses reserved names, port collisions and non-empty targets, writes
+  nothing if any token would survive, and formats the result with the product's Prettier config.
+- Proof: scaffolding with the HRS values reproduces the HRS repository byte for byte apart from documentation and
+  plan references; CI scaffolds a throwaway product, vendors the SDK, installs and runs its lint, format, typecheck,
+  depcruise, unit and build gates. A fresh product (`rtl`) also passed its 31 integration tests locally.
+- `vendor.mjs` now syncs the `@suntek/*` entries of the product's `pnpm.overrides` (it previously left that manual).
+- Found while building: blocking stream reads must own their Valkey connection (HRS worker readiness returned
+  503; the same pattern made the webhook-dispatcher's readiness wait up to the 2 s block, now fixed with a
+  regression test); depcruise needs a `couldNotResolve` rule (added here too).

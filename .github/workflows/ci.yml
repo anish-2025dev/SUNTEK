@@ -44,7 +44,7 @@ jobs:
 
   unit-and-contracts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -67,10 +67,27 @@ jobs:
           node scripts/sdk/pack.mjs
       - name: Vendored SDK checksums are reproducible (product repos pin SHA256SUMS)
         run: |
+          for d in vendor-a vendor-b; do mkdir -p "$RUNNER_TEMP/$d" && echo '{}' > "$RUNNER_TEMP/$d/package.json"; done
           node scripts/sdk/vendor.mjs "$RUNNER_TEMP/vendor-a"
           node scripts/sdk/vendor.mjs "$RUNNER_TEMP/vendor-b"
           diff "$RUNNER_TEMP/vendor-a/vendor/suntek-sdk/SHA256SUMS" "$RUNNER_TEMP/vendor-b/vendor/suntek-sdk/SHA256SUMS"
           (cd "$RUNNER_TEMP/vendor-a/vendor/suntek-sdk" && sha256sum -c --quiet SHA256SUMS)
+      - name: Product starter scaffolds a repository that passes its own static gates
+        run: |
+          P="$RUNNER_TEMP/product"
+          node scripts/product/scaffold.mjs "$P" --key suntek-scaffold-check --name "Scaffold Check" \
+            --short scf --pg-port 5462 --valkey-port 6409 --api-port 5000
+          node scripts/sdk/vendor.mjs "$P"
+          cd "$P"
+          git init -q
+          node scripts/verify-vendor.mjs
+          pnpm install --no-frozen-lockfile
+          pnpm lint
+          pnpm format:check
+          pnpm typecheck
+          pnpm deps:check
+          pnpm test
+          pnpm build
 
   db-migrations-and-rls:
     runs-on: ubuntu-24.04

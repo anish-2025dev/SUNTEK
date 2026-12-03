@@ -8,6 +8,13 @@ module.exports = {
       to: { circular: true },
     },
     {
+      name: 'not-to-unresolvable',
+      comment: 'An import that cannot be resolved cannot be checked against the rules below.',
+      severity: 'error',
+      from: {},
+      to: { couldNotResolve: true },
+    },
+    {
       name: 'no-cross-product-imports',
       comment: 'A product may never import another product.',
       severity: 'error',
