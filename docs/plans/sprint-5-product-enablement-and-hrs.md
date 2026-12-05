@@ -90,6 +90,24 @@ Changes from this plan, found while building:
 | 5a-5 | Claims, loans and repayments, attachments (object store, magic-byte checks); employee messages and tasks with reminders (worker); branch scope for messages and branchless tasks (P0A-11).                                                                                                                                                                                                                                                                                                        | Claim and loan math tests ported; finance disburse-only role; isolation rows.                               |
 | 5a-6 | `product-hrs-ui`: the HRS pages mounted by the shell through `suntekShell.register`, the manifest and access catalog produced by CI, and Playwright against an ecosystem compose (SUNTEK images by digest + HRS).                                                                                                                                                                                                                                                                                 | Shell loads HRS only when entitled; HRS down → shell and umbrella unaffected; **isolation matrix 0 leaks**. |
 
+### 5A SUNTEK: company-managed access (owner decision 2026-12-05; after 5a-4, before 5a-5)
+
+Plan: `docs/plans/sprint-5-access-delegation.md` (slices A-1 to A-3). It **supersedes ADR 0014 §5**
+where the two differ. Binding for all work from now on, including 5a-4 and later products:
+
+- Each company manages its own access in its workspace. Suntek operators never grant product
+  permissions to a company's people. They only appoint **access managers**, by user id or verified
+  email; the owner can appoint them too.
+- An access manager manages members, roles and grants and **sees no product data** unless a role
+  gives it. Never treat `is_admin` or access-manager status as holding product permissions.
+- Access managers are company-wide or limited to chosen branches. They never grant to themselves,
+  appoint other access managers, or (on branches) grant `sensitive` permissions.
+- Companies build **custom roles** and tick **per-person permissions** (stored as a personal role).
+  A person may hold any number of roles, each organization-wide or per branch, with optional expiry.
+- Products keep enforcing with `requirePermission` on keys from their catalog. Never add product-side
+  role names, admin shortcuts or hard-coded "who may see" lists. Mark salary-like keys `sensitive`
+  in the catalog.
+
 ## 4. Scalability and failure design
 
 - **Indexes:** every HRS tenant table has a composite index starting `(organization_id, …)` on its access path.
