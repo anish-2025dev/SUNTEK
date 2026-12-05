@@ -199,3 +199,5 @@ Whenever the user corrects you, or you catch a subtle bug or assumption failure:
 - Never share a Redis connection between blocking stream reads (`XREAD`/`XREADGROUP BLOCK`) and health probes or other commands: commands queue behind the block; give blocking readers a dedicated client.
 - Never rely on dependency-cruiser path rules alone: an import that does not resolve is not checked, so keep a `couldNotResolve` rule and probe each boundary with a deliberate violation.
 - Never run a blanket token substitution over a file that embeds shared verbatim text (the constitution): splice shared sections in unchanged and test them against the source.
+- Never build tenant access as operator-run or as "admin sees everything": each company manages its own access (custom roles, per-person permissions, company-wide or branch access managers appointed by the owner or an Umbrella operator), and access-manager or `is_admin` status never grants product permissions (`docs/plans/sprint-5-access-delegation.md`).
+- Never change the root constitution or its lessons without mirroring them into `templates/product-starter/CLAUDE.md`: the scaffold test keeps the two identical.
